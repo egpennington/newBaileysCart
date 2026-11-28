@@ -77,6 +77,11 @@ dependencies {
         debugImplementation("com.squareup.okio:okio:3.6.0")
         debugImplementation("org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.10")
         debugImplementation("org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.10")
+        // PR #40 FORGE osv-scanner finding (PL-authorized 2026-11-27): firebase-firestore 27.2.0 ->
+        // io.grpc 1.84.0 brings guava 33.6.0-android onto the DEBUG classpaths only.
+        debugImplementation("com.google.guava:guava:33.7.2-android") {
+            because("GHSA-xxph-c9ww-hj94 / CVE-2026-102554 against 33.6.0-android (via firebase-firestore -> io.grpc 1.84.0); debug only")
+        }
     }
 
     testImplementation(libs.junit)
