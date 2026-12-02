@@ -179,4 +179,15 @@ describe('FORGE workflow wiring (FORGE-FP-01)', () => {
     assert.doesNotMatch(text, /(^|\s)(-I|--init-script)\s/m, 'no init script on the command line');
     assert.doesNotMatch(text, /repo\.maven\.apache\.org|storage-download\.googleapis\.com/, 'repository URLs live only in the init script');
   });
+
+  test('release isolation contract v2 runs in the android job on both APKs (BC-PLAY-READY-01 R1a, PL-PP-WP03-47)', () => {
+    const steps = jobs.android.steps;
+    const b = steps.findIndex((s) => s.name === 'Build, lint, unit tests');
+    const i = steps.findIndex((s) => s.name === 'Release isolation contract v2 (PL-PP-WP03-47)');
+    assert.ok(i > b && b >= 0, 'runs after the build');
+    assert.equal(steps[i].if, undefined, 'unconditional: a failure fails the job');
+    assert.match(steps[i].run, /check-release-isolation\.sh app\/build\/outputs\/apk\/release\/app-release-unsigned\.apk "\$out\/release"/);
+    assert.match(steps[i].run, /if bash \.\.\/scripts\/check-release-isolation\.sh app\/build\/outputs\/apk\/debug\/app-debug\.apk "\$out\/debug-positive-control"; then[\s\S]*exit 1/);
+    assert.ok(steps.some((s) => s.with?.name === 'release-isolation-evidence' && s.if === 'always()'), 'evidence upload');
+  });
 });
