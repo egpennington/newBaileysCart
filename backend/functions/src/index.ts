@@ -2,7 +2,10 @@
  * WP-03 callables. Callable names cannot contain "." so API v0.4 command `families.create` is
  * exported as `familiesCreate`, `account.getSession` as `accountGetSession`, and the Slice 3
  * lifecycle commands as `familiesClose`, `familiesGetClosureStatus`, `familiesRestore` and
- * `familiesWaiveRecovery` (A1 naming rule). App Check enforcement stays off (W-01 D-4).
+ * `familiesWaiveRecovery` (A1 naming rule).
+ *
+ * App Check (BC-PLAY-READY-01 R1a): every callable below uses CALLABLE, which ENFORCES App Check
+ * in every runtime except the Functions emulator with a `demo-` project (callable/appCheck.ts).
  *
  * Billing (Substage 3A): the deterministic fake provider is wired ONLY when running under the
  * Functions emulator. Every other runtime gets the fail-closed provider, so no real liability is
@@ -12,9 +15,8 @@
  *
  * A2-D4 adds `familiesPrepareLifecycleConfirmation` (families.prepareLifecycleConfirmation). It is
  * LOCAL-ONLY in this sprint: its handler refuses to issue or store anything unless the runtime is the
- * Functions emulator with a `demo-` project. App Check: the SDK hook is the `enforceAppCheck` option
- * below; it stays false (W-01 D-4). Provider registration, Android integration and enforcement are
- * deferred and block any live deployment of this callable.
+ * Functions emulator with a `demo-` project. App Check: enforced as for every callable (R1a); the
+ * Android client attaches Play Integrity tokens in hosted builds. Nothing is deployed.
  */
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
@@ -22,6 +24,7 @@ import { onCall } from "firebase-functions/v2/https";
 import type { BillingProvider } from "./billing/provider.js";
 import { selectBillingProvider } from "./billing/selectProvider.js";
 import { runCallable } from "./callable/adapter.js";
+import { callableOptions } from "./callable/appCheck.js";
 import { accountGetSessionHandler } from "./commands/accountGetSession.js";
 import { familiesCloseHandler } from "./commands/familiesClose.js";
 import { familiesCreateHandler } from "./commands/familiesCreate.js";
@@ -42,6 +45,8 @@ import { systemClock } from "./domain/clock.js";
 initializeApp();
 const db = getFirestore();
 const provider: BillingProvider = selectBillingProvider(process.env);
+/** R1a: App Check enforced except in the demo emulator (callable/appCheck.ts). */
+const CALLABLE = callableOptions(process.env);
 const deps = { db, clock: systemClock, provider };
 
 const createFamily = familiesCreateHandler({ db, clock: systemClock });
@@ -52,31 +57,31 @@ const restoreFamily = familiesRestoreHandler(deps);
 const waiveRecovery = familiesWaiveRecoveryHandler(deps);
 const prepareConfirmation = familiesPrepareLifecycleConfirmationHandler({ ...deps, env: process.env });
 
-export const familiesCreate = onCall({ enforceAppCheck: false }, (request) =>
+export const familiesCreate = onCall(CALLABLE, (request) =>
   runCallable("families.create", request, createFamily),
 );
 
-export const accountGetSession = onCall({ enforceAppCheck: false }, (request) =>
+export const accountGetSession = onCall(CALLABLE, (request) =>
   runCallable("account.getSession", request, getSession),
 );
 
-export const familiesClose = onCall({ enforceAppCheck: false }, (request) =>
+export const familiesClose = onCall(CALLABLE, (request) =>
   runCallable("families.close", request, closeFamily),
 );
 
-export const familiesGetClosureStatus = onCall({ enforceAppCheck: false }, (request) =>
+export const familiesGetClosureStatus = onCall(CALLABLE, (request) =>
   runCallable("families.getClosureStatus", request, getClosureStatus),
 );
 
-export const familiesRestore = onCall({ enforceAppCheck: false }, (request) =>
+export const familiesRestore = onCall(CALLABLE, (request) =>
   runCallable("families.restore", request, restoreFamily),
 );
 
-export const familiesWaiveRecovery = onCall({ enforceAppCheck: false }, (request) =>
+export const familiesWaiveRecovery = onCall(CALLABLE, (request) =>
   runCallable("families.waiveRecovery", request, waiveRecovery),
 );
 
-export const familiesPrepareLifecycleConfirmation = onCall({ enforceAppCheck: false }, (request) =>
+export const familiesPrepareLifecycleConfirmation = onCall(CALLABLE, (request) =>
   runCallable("families.prepareLifecycleConfirmation", request, prepareConfirmation),
 );
 
@@ -90,11 +95,11 @@ const editItem = itemsEditHandler(syncDeps);
 const deleteItem = itemsDeleteHandler(syncDeps);
 const undoDeleteItem = itemsUndoDeleteHandler(syncDeps);
 
-export const invitesCreate = onCall({ enforceAppCheck: false }, (request) => runCallable("invites.create", request, createInvite));
-export const invitesAccept = onCall({ enforceAppCheck: false }, (request) => runCallable("invites.accept", request, acceptInvite));
-export const itemsAdd = onCall({ enforceAppCheck: false }, (request) => runCallable("items.add", request, addItem));
-export const itemsEdit = onCall({ enforceAppCheck: false }, (request) => runCallable("items.edit", request, editItem));
-export const itemsDelete = onCall({ enforceAppCheck: false }, (request) => runCallable("items.delete", request, deleteItem));
-export const itemsUndoDelete = onCall({ enforceAppCheck: false }, (request) =>
+export const invitesCreate = onCall(CALLABLE, (request) => runCallable("invites.create", request, createInvite));
+export const invitesAccept = onCall(CALLABLE, (request) => runCallable("invites.accept", request, acceptInvite));
+export const itemsAdd = onCall(CALLABLE, (request) => runCallable("items.add", request, addItem));
+export const itemsEdit = onCall(CALLABLE, (request) => runCallable("items.edit", request, editItem));
+export const itemsDelete = onCall(CALLABLE, (request) => runCallable("items.delete", request, deleteItem));
+export const itemsUndoDelete = onCall(CALLABLE, (request) =>
   runCallable("items.undoDelete", request, undoDeleteItem),
 );
