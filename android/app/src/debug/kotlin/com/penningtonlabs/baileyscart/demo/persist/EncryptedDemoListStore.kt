@@ -46,7 +46,7 @@ class EncryptedDemoListStore(context: Context) : DemoListStore {
         return try {
             when (recovery.setAside(tag, RecoveryAcknowledgement(optedIn = true, confirmed = true))) {
                 is SetAsideResult.Done, SetAsideResult.NothingToSetAside -> SetAsideOutcome.DONE
-                SetAsideResult.NotAcknowledged -> SetAsideOutcome.NOT_STARTED
+                SetAsideResult.NotAcknowledged, SetAsideResult.QuarantineFull -> SetAsideOutcome.NOT_STARTED
             }
         } catch (_: Exception) {
             // I/O or a refused resume: files may already have moved. Decided by the LP-1 marker.

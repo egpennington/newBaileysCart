@@ -21,7 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * BC-FAMILY-SYNC-01 Step 2: JVM tests for the family sync engine (Sync Contract Rev 2 sections
+ * BC-FAMILY-SYNC-01 Step 2 (BC-PLAY-READY-01 R1a: every build type): JVM tests for the family sync engine (Sync Contract Rev 2 sections
  * 2-5). Every adapter is a fake that records calls and holds callbacks until the test completes
  * them, so ordering (session check before send, purge before anything is sent) is asserted exactly.
  */
@@ -77,8 +77,13 @@ class FamilySyncEngineTest {
         var snapshot: ServerSnapshot? = null
         val events = ArrayList<String>()
 
+        /** When set, open() reports Locked with this reason (and stays locked until a reset clears it). */
+        var lockedWith: String? = null
+        var resetOutcome = PurgeOutcome.DONE
+
         override fun open(uid: String, familyId: String): StoreOpen {
             events += "open"
+            lockedWith?.let { return StoreOpen.Locked(it) }
             val key = FamilyKey(AccountKey.of(account)!!, FamilyId.of(familyId)!!)
             return StoreOpen.Opened(object : FamilyStoreSession {
                 override val key = key
@@ -108,6 +113,16 @@ class FamilySyncEngineTest {
             outbox = null
             snapshot = null
             return PurgeOutcome.DONE
+        }
+
+        override fun reset(uid: String, familyId: String, reason: String): PurgeOutcome {
+            events += "reset:$reason"
+            if (resetOutcome != PurgeOutcome.FAILED) {
+                lockedWith = null
+                outbox = null
+                snapshot = null
+            }
+            return resetOutcome
         }
     }
 
@@ -341,5 +356,91 @@ class FamilySyncEngineTest {
         backend.answerSession(CallResult.Ok(emptyList()))
         assertEquals(before, screens.size)
         assertFalse(stores.events.contains("purge"))
+    }
+
+    // ---- BC-PLAY-READY-01 R1a (D-11): sign-out purge, reset of a locked store, verified-email gate ----
+
+    @Test
+    fun signOutClosesTheStoreThenPurgesItAndSendsNothing() {
+        val e = engine()
+        e.onVisible()
+        e.add(name("Bread")) // queued: the session check has not answered
+        assertEquals(0, backend.sends.size)
+        var outcome: PurgeOutcome? = null
+        e.discardForSignOut { outcome = it }
+        assertEquals(PurgeOutcome.DONE, outcome)
+        assertEquals("the store is closed before it is purged", listOf("open", "close", "purge"), stores.events)
+        assertNull("the listener is detached", hub.listener)
+        assertTrue(e.isClosed)
+        backend.answerSession(member) // a late answer after sign-out
+        assertEquals("nothing is ever sent after sign-out", 0, backend.sends.size)
+        assertNull(stores.outbox)
+    }
+
+    @Test
+    fun signOutOnAClosedEngineDoesNotPurgeTwice() {
+        val e = engine()
+        e.close()
+        var outcome: PurgeOutcome? = null
+        e.discardForSignOut { outcome = it }
+        assertEquals(PurgeOutcome.FAILED, outcome)
+        assertFalse(stores.events.contains("purge"))
+    }
+
+    @Test
+    fun aLockedStoreIsResetOnlyOnRequestThenReopensAndSyncs() {
+        stores.lockedWith = "DB_UNREADABLE"
+        val e = engine()
+        e.onVisible()
+        assertEquals(EngineScreen.Locked("DB_UNREADABLE"), screens.last())
+        assertTrue("a locked store sends and checks nothing", backend.sessions.isEmpty())
+        assertFalse("nothing is reset without the user's request", stores.events.any { it.startsWith("reset") })
+        e.resetLocalCopy()
+        assertEquals(listOf("open", "reset:DB_UNREADABLE", "open"), stores.events)
+        assertTrue(screens.last() is EngineScreen.Ready)
+        assertEquals("the reopened store resumes like a normal start", listOf("network=true", "attach"), hub.log.takeLast(2))
+        backend.answerSession(member)
+        hub.listener!!(ListEvent.Items(listOf(item(ItemId.random(), "Milk", 1)), fromCache = false))
+        assertEquals(listOf("Milk"), view().items.map { it.name })
+    }
+
+    @Test
+    fun aFailedResetStaysLockedAndAnOpenStoreIsNeverReset() {
+        stores.lockedWith = "TAG_KEY_MISSING"
+        stores.resetOutcome = PurgeOutcome.FAILED
+        val e = engine()
+        e.resetLocalCopy()
+        assertEquals(EngineScreen.Locked("TAG_KEY_MISSING"), screens.last())
+        assertEquals(listOf("open", "reset:TAG_KEY_MISSING"), stores.events)
+        stores.resetOutcome = PurgeOutcome.DONE
+        e.resetLocalCopy()
+        assertTrue(screens.last() is EngineScreen.Ready)
+        e.resetLocalCopy() // open now: a reset request is ignored
+        assertEquals(listOf("open", "reset:TAG_KEY_MISSING", "reset:TAG_KEY_MISSING", "open"), stores.events)
+    }
+
+    @Test
+    fun tryAgainReopensWithoutChangingAnything() {
+        stores.lockedWith = "KEY_TRANSIENT"
+        val e = engine()
+        e.retryOpen()
+        assertEquals(EngineScreen.Locked("KEY_TRANSIENT"), screens.last())
+        stores.lockedWith = null
+        e.retryOpen()
+        assertTrue(screens.last() is EngineScreen.Ready)
+        assertFalse(stores.events.any { it.startsWith("reset") || it == "purge" })
+    }
+
+    @Test
+    fun theStoreGateOpensOnlyForAVerifiedAccount() {
+        var verified = false
+        val gate = VerifiedStoreGate(stores) { it == uid && verified }
+        assertEquals(StoreOpen.Locked(VerifiedStoreGate.EMAIL_NOT_VERIFIED), gate.open(uid, fid))
+        assertEquals(StoreOpen.Locked(VerifiedStoreGate.EMAIL_NOT_VERIFIED), gate.open("someoneElse", fid))
+        assertTrue("the gated store was never opened", stores.events.isEmpty())
+        assertEquals("local deletion is always allowed", PurgeOutcome.DONE, gate.purge(uid, fid))
+        verified = true
+        assertTrue(gate.open(uid, fid) is StoreOpen.Opened)
+        assertEquals(listOf("purge", "open"), stores.events)
     }
 }

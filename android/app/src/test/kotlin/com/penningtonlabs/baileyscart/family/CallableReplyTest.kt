@@ -21,28 +21,28 @@ class CallableReplyTest {
     @Test
     fun committedEnvelopeIsOk() {
         val reply = mapOf("result" to mapOf("status" to "COMMITTED", "data" to mapOf("rev" to 3)))
-        assertEquals(CallResult.Ok(3L), EmulatorBackend.resultOf(200, reply, parseRev))
+        assertEquals(CallResult.Ok(3L), CallableBackend.resultOf(200, reply, parseRev))
     }
 
     @Test
     fun rejectionEnvelopeCarriesTheDomainCode() {
-        assertEquals(CallResult.Rejected("MEMBERSHIP_REVOKED", false), EmulatorBackend.resultOf(403, rejection("MEMBERSHIP_REVOKED", false), parseRev))
-        assertEquals(CallResult.Rejected("ITEM_DELETED", false), EmulatorBackend.resultOf(400, rejection("ITEM_DELETED", false), parseRev))
-        assertEquals(CallResult.Unauthenticated, EmulatorBackend.resultOf(401, rejection("UNAUTHENTICATED", false, "UNAUTHENTICATED"), parseRev))
+        assertEquals(CallResult.Rejected("MEMBERSHIP_REVOKED", false), CallableBackend.resultOf(403, rejection("MEMBERSHIP_REVOKED", false), parseRev))
+        assertEquals(CallResult.Rejected("ITEM_DELETED", false), CallableBackend.resultOf(400, rejection("ITEM_DELETED", false), parseRev))
+        assertEquals(CallResult.Unauthenticated, CallableBackend.resultOf(401, rejection("UNAUTHENTICATED", false, "UNAUTHENTICATED"), parseRev))
     }
 
     @Test
     fun noEnvelopeIsNeverADecision() {
-        assertEquals(CallResult.Unreachable, EmulatorBackend.resultOf(503, null, parseRev))
-        assertEquals(CallResult.Unreachable, EmulatorBackend.resultOf(500, mapOf("error" to mapOf("status" to "INTERNAL")), parseRev))
-        assertEquals(CallResult.Unreachable, EmulatorBackend.resultOf(404, mapOf("error" to mapOf("status" to "NOT_FOUND")), parseRev))
-        assertEquals(CallResult.Unauthenticated, EmulatorBackend.resultOf(401, mapOf("error" to mapOf("status" to "UNAUTHENTICATED")), parseRev))
-        assertEquals(CallResult.Unreachable, EmulatorBackend.resultOf(200, mapOf("unexpected" to 1), parseRev))
+        assertEquals(CallResult.Unreachable, CallableBackend.resultOf(503, null, parseRev))
+        assertEquals(CallResult.Unreachable, CallableBackend.resultOf(500, mapOf("error" to mapOf("status" to "INTERNAL")), parseRev))
+        assertEquals(CallResult.Unreachable, CallableBackend.resultOf(404, mapOf("error" to mapOf("status" to "NOT_FOUND")), parseRev))
+        assertEquals(CallResult.Unauthenticated, CallableBackend.resultOf(401, mapOf("error" to mapOf("status" to "UNAUTHENTICATED")), parseRev))
+        assertEquals(CallResult.Unreachable, CallableBackend.resultOf(200, mapOf("unexpected" to 1), parseRev))
     }
 
     @Test
     fun aMalformedSuccessIsATerminalClientRejectionNotAnAck() {
         val reply = mapOf("result" to mapOf("data" to mapOf("rev" to "three")))
-        assertEquals(CallResult.Rejected("CLIENT_PARSE_FAILED", false), EmulatorBackend.resultOf(200, reply, parseRev))
+        assertEquals(CallResult.Rejected("CLIENT_PARSE_FAILED", false), CallableBackend.resultOf(200, reply, parseRev))
     }
 }
