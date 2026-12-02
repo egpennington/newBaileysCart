@@ -1,0 +1,33 @@
+# New in BC-PLAY-READY-01 R1a (PL authorization 2026-12-01, A0 + A4; GAI GO on Product Addendum and Sequence v4.0).
+# Unallocated ID (next after PL-PP-WP03-46).
+id: PL-PP-WP03-47
+name: "Release isolation contract v2: the release APK ships the production family app but no emulator configuration, test identity, test hook, LOCAL DEMO or unapproved Firebase module"
+feature: "scripts/check-release-isolation.sh contract v2; FORGE android job step 'Release isolation contract v2 (PL-PP-WP03-47)'"
+suite: PS-BUILD-SUPPLY-CHAIN
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: build
+slice: "BC-PLAY-READY-01 R1a (production app foundation; emulator-only, no hosted project)"
+slice_coverage: "PARTIAL. Release carries no configured hosted project yet (R4), so contract v2 is verified against a fail-closed release build."
+preconditions:
+  - "assembleRelease and assembleDebug of the R1a tree"
+steps:
+  - "Run scripts/check-release-isolation.sh on the release APK"
+  - "Positive control: run it on the debug APK"
+  - "Negative controls NC-124..NC-128 and NC-133..NC-135: one mutation each, rebuild release, run the check"
+expected:
+  - "Release: PASS. Required classes present (HostedEnvironment, PlayIntegrityAppCheckProviderFactory, DerivedStoreIdentity, FamilySyncEngine); no forbidden class (LOCAL DEMO, FakeVerifiedSession, TxnHook, EmulatorEnvironment, denied Firebase modules incl. appcheck/debug, test frameworks); native libraries only Compose, DataStore and SQLCipher; permissions exactly INTERNET, ACCESS_NETWORK_STATE, READ_GSERVICES and the package's DYNAMIC_RECEIVER permission; not debuggable; allowBackup=false; no FirebaseInitProvider; no family activity (R1a); network config with no cleartext and no domain-config; no google-services resources; no emulator host, demo project, placeholder key, banner, trace tags or LOCAL DEMO strings; shared sources clean"
+  - "Debug APK (positive control): FAIL"
+  - "Every negative control: the check FAILs"
+evidence:
+  - "C:/dev/bc-r1a-evidence/isolation (release PASS; debug-positive-control FAIL)"
+  - "C:/dev/bc-r1a-evidence/nc (NC-124..NC-128, NC-133..NC-135: CAUGHT, restored SHA-256 match)"
+  - "FORGE: the android job runs the contract on every FULL build (release must PASS; debug must FAIL)"
+depths:
+  D1: "n/a"
+  D2: "local PASS (release); positive control FAIL as required; 8 build negative controls CAUGHT"
+  D3: "n/a"
+  D4: "NOT_RUN (GAI)"
+notes: "Supersedes contract v1 (PL-PP-WP03-46 and LP-2 NC-98), which required release to contain no storage and no Firebase; R1a intentionally ships both. NC-123 (contract v1 mutant, INVALID / NOT VERIFIED) is superseded: under contract v2 the property it targeted no longer exists, and the emulator-leak property is covered by NC-124. NC-128 uses a synthetic class in the denied package com.google.firebase.installations, standing in for a transitive dependency that would need a new fetch session. Firebase Auth merges two exported browser-redirect activities (GenericIdpActivity, RecaptchaActivity); they are recorded for GAI review, not denied. v2 also fixes a v1 counting defect: with pipefail, an early grep -q match made tr exit with SIGPIPE, which was counted as a search error (only grep's own status counts now)."
+status: "PARTIAL: R1a local PASS with positive control and 8 negative controls CAUGHT; FORGE and GAI D4 pending"

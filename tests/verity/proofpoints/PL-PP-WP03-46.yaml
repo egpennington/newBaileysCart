@@ -32,4 +32,4 @@ depths:
   D3: "n/a"
   D4: "NOT_RUN (GAI)"
 notes: "The firebase-functions SDK is not used: it requires firebase-iid, which calls Google's production Installations service. Callables use the callable HTTP protocol over HttpURLConnection to 10.0.2.2 only. Separately from the isolation PASS, the release APK bytes DO change: same 15,126 classes, entries, permissions and badging, but classes2.dex and the baseline profile differ because :core:model gains the additive checked field (ItemCommand.Edit, ServerItem, ProjectedItem). NC-123 completion proposal: GAI clean-machine run, a scratch FORGE run, or one more PL-approved fetch session."
-status: "PARTIAL: Step 2 local isolation PASS; NC-123 INVALID / NOT VERIFIED; FORGE and GAI D4 NOT_RUN"
+status: "SUPERSEDED by PL-PP-WP03-47 (BC-PLAY-READY-01 R1a, release isolation contract v2: release now ships Firebase and the family app by design). Historical record: Step 2 local isolation PASS; NC-123 INVALID / NOT VERIFIED, superseded by NC-124 under contract v2"

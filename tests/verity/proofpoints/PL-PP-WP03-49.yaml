@@ -1,0 +1,31 @@
+# New in BC-PLAY-READY-01 R1a (PL authorization 2026-12-01, A0). Unallocated ID (PL-PP-WP03-48 is reserved for R1b:
+# single launcher, no LOCAL DEMO).
+id: PL-PP-WP03-49
+name: "The family app on the production code path (main source set) keeps every Step 2 behaviour on two emulators"
+feature: "Family engine, ports, ViewModel, screens, callable client, Firestore hub and SQLCipher store moved to app/src/main; FamilyEnvironment with debug EmulatorEnvironment and release HostedEnvironment"
+suite: PS-CORE-LIST
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: e2e
+slice: "BC-PLAY-READY-01 R1a (Android; Emulator Suite, demo-newbaileyscart; two API 37 AVDs)"
+slice_coverage: "PARTIAL. Debug build against the local Emulator Suite. The release build has no hosted project until R4, so the hosted path is covered only by the fail-closed release test and contract v2."
+preconditions:
+  - "Emulator Suite started from the R1a worktree backend (App Check not enforced only in the demo emulator)"
+  - "Debug APK of the R1a tree on AVD 5554 (Medium_Phone_API_37.0) and 5556 (BC_S2b_4KB_API37)"
+steps:
+  - "PP-A: A creates a household and invites B; A adds Milk, B sees it, B checks it off, A sees the check"
+  - "PP-B..F: listener lifecycle, offline deletion, edit/delete conflict, household C isolation, offline revocation (same harness as Step 2; sign-out now confirms the D11-3 dialog)"
+expected:
+  - "Every Step 2 verdict holds on the moved code"
+evidence:
+  - "C:/dev/bc-r1a-evidence/pp-a/result.json (PASS; Milk on B 9.63 s, check on A 4.34 s; attempts 1-2 kept: Functions-emulator cold start beyond the unchanged 15 s client timeout, not an app fault)"
+  - "C:/dev/bc-r1a-evidence/pp-b-f/scenarios.json (CACHE and PP_B..PP_F all true)"
+  - "JVM: FamilySyncEngineTest and CallableReplyTest now run in both build types (app unit tests: debug 127, release 26)"
+depths:
+  D1: "local PASS"
+  D2: "n/a"
+  D3: "local PASS (two AVDs)"
+  D4: "NOT_RUN (GAI)"
+notes: "Engine logic is unchanged except the D-11 additions (sign-out purge, reset, retry). The callable client now takes its URL and App Check token from the build type's environment; with App Check required and no token it sends nothing (Unreachable, bounded retry). User-visible wording no longer names the emulator except in the debug banner."
+status: "PARTIAL: R1a local D1 and D3 PASS; FORGE and GAI D4 pending"
