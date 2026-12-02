@@ -201,6 +201,35 @@ class EncryptionIsolationTest {
         assertTrue(s.keyWiped())
     }
 
+    /** R1a D-11: the production identity is derived, opaque and per (account, family); malformed input fails closed. */
+    @Test
+    fun derivedStoreIdentitiesAreOpaqueAndPerAccountFamily() {
+        val uid = "ZQXJrealUid0Sentinel7731ab"
+        val fam = "ZQXJfamily0Sentinel4402"
+        val a = DerivedStoreIdentity.forAccountFamily(uid, fam)!!
+        assertEquals(a.uid, DerivedStoreIdentity.forAccountFamily(uid, fam)!!.uid)
+        assertTrue("fs1- + 40 hex", Regex("^fs1-[0-9a-f]{40}$").matches(a.uid))
+        assertFalse("raw uid not in the identity", uid in a.uid)
+        assertNotEquals(a.uid, DerivedStoreIdentity.forAccountFamily(uid, fam + "x")!!.uid)
+        assertNotEquals(a.uid, DerivedStoreIdentity.forAccountFamily(uid + "x", fam)!!.uid)
+        for (bad in listOf("", "a|b", "a b", "a/b", "x".repeat(129))) {
+            assertNull("rejects uid '$bad'", DerivedStoreIdentity.forAccountFamily(bad, fam))
+            assertNull("rejects family '$bad'", DerivedStoreIdentity.forAccountFamily(uid, bad))
+        }
+        assertFalse(uid in a.toString())
+        assertFalse(a.uid in a.toString())
+        val e = env("derived")
+        val r = AccountStore.open(Fx.context, e.keys, a, e.recovery)
+        assertTrue("a derived identity opens a store", r is OpenResult.Opened)
+        val s = (r as OpenResult.Opened).store
+        seed(s)
+        s.close()
+        val names = e.root.walkTopDown().map { it.name }.toList()
+        assertTrue("no raw uid, family ID or identity in any file name", names.none { uid in it || fam in it || a.uid in it })
+        assertTrue("no raw uid or family ID in any alias", e.keys.aliases().none { uid in it || fam in it || a.uid in it })
+        Fx.evidence("D11-IDENTITY derived=fs1-40hex opaque=true perFamily=true malformedRejected=true filesAndAliasesTagOnly=true")
+    }
+
     @Test
     fun fictionalIdentitiesOnly() {
         try {

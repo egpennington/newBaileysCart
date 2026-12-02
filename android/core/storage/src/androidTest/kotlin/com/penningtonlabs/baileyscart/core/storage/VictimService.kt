@@ -48,7 +48,7 @@ class VictimService : Service() {
         val sentLog = File(root, "sent.log")
         Scenario.seedSibling(store.stores.outbox, store.account) // before crash hooks: does not shift CAS counts
         val pts = Scenario.Points(point) { die() }
-        store.stores.txnHook = TxnHook { label -> pts.hit(label) }
+        store.stores.hooks.hook = TxnHook { label -> pts.hit(label) }
         val c = TestOutboxCoordinator(
             store.stores.outbox,
             key,
@@ -67,7 +67,7 @@ class VictimService : Service() {
         val keys = KeyManager(root, prefix)
         val rc = RecoveryController(keys)
         var moves = 0
-        rc.afterMove = { if (++moves == afterMoves) die() }
+        rc.moveHooks.afterMove = { if (++moves == afterMoves) die() }
         rc.setAside(keys.accountTag(FakeVerifiedSession(uid))!!, RecoveryAcknowledgement(optedIn = true, confirmed = true))
     }
 

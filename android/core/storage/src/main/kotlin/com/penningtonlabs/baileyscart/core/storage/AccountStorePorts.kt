@@ -32,11 +32,6 @@ class CasConflictException(message: String) : IllegalStateException(message)
 /** A request for another account's scope reached this account's store. */
 class ScopeViolationException : IllegalArgumentException("scope does not belong to this account store")
 
-/** Test-only crash/fault injection points inside a write transaction (no-op in normal use). Internal: only this module's tests can set it (LP-3b). */
-internal fun interface TxnHook {
-    fun beforeCommit(label: String)
-}
-
 /**
  * S2a [OutboxStore] and [LocalListStore] adapters over one account's encrypted database.
  *
@@ -53,8 +48,13 @@ class AccountStorePorts internal constructor(
     private val account: AccountKey,
     private val write: (label: String, block: () -> Unit) -> Unit,
     private val dao: AccountDao,
-    @Volatile internal var txnHook: TxnHook = TxnHook { },
 ) {
+    /**
+     * Fault injection before each commit: settable only in this module's DEBUG source set (tests).
+     * The release source set's [TxnHooks] has no hook and does nothing (R1a; BC-LP3-DEFER-REL (a)).
+     */
+    internal val hooks = TxnHooks()
+
     /** S2a OutboxStore port. */
     val outbox: OutboxStore = object : OutboxStore {
         override fun read(key: FamilyKey): FamilyOutbox? = readOutbox(key)
@@ -94,9 +94,9 @@ class AccountStorePorts internal constructor(
                     storedScope.access == expected.access.name && storedRows == encode(expected)
             }
             if (!matches) return@write
-            txnHook.beforeCommit("cas-pre-write")
+            hooks.beforeCommit("cas-pre-write")
             applyFamilyRows(key.family.value, storedScope, storedRows, updated.currentEpoch.value, updated.access.name, encode(updated))
-            txnHook.beforeCommit("cas")
+            hooks.beforeCommit("cas")
             applied = true
         }
         return applied
@@ -114,7 +114,7 @@ class AccountStorePorts internal constructor(
             val storedRows = dao.outbox(key.family.value)
             val restored = decode(key, scope, storedRows)
             applyFamilyRows(key.family.value, scope, storedRows, scope.epoch, scope.access, encode(restored))
-            txnHook.beforeCommit("recover")
+            hooks.beforeCommit("recover")
             result = restored
         }
         return result
@@ -150,7 +150,7 @@ class AccountStorePorts internal constructor(
             dao.insertSnapshotItems(
                 snapshot.items.map { SnapshotItemRow(family, it.itemId.value, it.name, it.category.name, it.version, it.nameKeyId, it.canonVersion, it.checked) },
             )
-            txnHook.beforeCommit("snapshot")
+            hooks.beforeCommit("snapshot")
         }
     }
 
@@ -165,7 +165,7 @@ class AccountStorePorts internal constructor(
             dao.deleteSnapshotItems(family)
             dao.deleteSnapshotHeader(family)
             dao.deleteScope(family)
-            txnHook.beforeCommit("purge")
+            hooks.beforeCommit("purge")
         }
     }
 
@@ -174,7 +174,7 @@ class AccountStorePorts internal constructor(
         write("signout-drop-snapshots") {
             dao.deleteAllSnapshotItems()
             dao.deleteAllSnapshotHeaders()
-            txnHook.beforeCommit("signout-drop-snapshots")
+            hooks.beforeCommit("signout-drop-snapshots")
         }
     }
 

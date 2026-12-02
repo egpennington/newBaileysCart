@@ -184,6 +184,28 @@ class RecoveryLockTest {
         Fx.evidence("SETASIDE refused x3 without full acknowledgement; acknowledged move byte-identical; alias retained; quarantine not deleted")
     }
 
+    /** R1a (BC-LP3-DEFER-REL (c)): at the cap a further set-aside is refused and nothing moves; a pending one still resumes. */
+    @Test
+    fun quarantineCapRefusesAFurtherSetAsideAndMovesNothing() {
+        val x = seeded("qcap")
+        val quarantine = File(x.e.keys.root, "quarantine")
+        repeat(RecoveryController.MAX_QUARANTINE_SETS) { File(quarantine, "earlier-${it + 1}").mkdirs() }
+        assertEquals(RecoveryController.MAX_QUARANTINE_SETS, x.e.recovery.quarantineSets())
+        flip(x.e.keys.dbFile(x.tag), 0)
+        val before = protectedFiles(x).filter { it.exists() }.associate { it.name to Fx.sha256(it) }
+        assertEquals(
+            SetAsideResult.QuarantineFull,
+            x.e.recovery.setAside(x.tag, RecoveryAcknowledgement(optedIn = true, confirmed = true)),
+        )
+        assertEquals("nothing moved at the cap", before, protectedFiles(x).filter { it.exists() }.associate { it.name to Fx.sha256(it) })
+        assertFalse("no intent marker written at the cap", x.e.recovery.pending(x.tag))
+        assertEquals(RecoveryController.MAX_QUARANTINE_SETS, x.e.recovery.quarantineSets())
+        // Below the cap the same set-aside proceeds.
+        File(quarantine, "earlier-1").delete()
+        assertTrue(x.e.recovery.setAside(x.tag, RecoveryAcknowledgement(optedIn = true, confirmed = true)) is SetAsideResult.Done)
+        Fx.evidence("QUARANTINE-CAP max=${RecoveryController.MAX_QUARANTINE_SETS} refusedAtCap=true movedNothing=true proceedsBelowCap=true")
+    }
+
     @Test
     fun signOutClosesWipesKeepsEncryptedOutboxAndHidesItFromOtherAccount() {
         val e = env("signout")
