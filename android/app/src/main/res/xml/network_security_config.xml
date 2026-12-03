@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BC-PLAY-READY-01 R1a: every build. No cleartext to any host; the platform's default certificate
+     validation applies. The debug source set overrides this file to allow the emulator host only. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

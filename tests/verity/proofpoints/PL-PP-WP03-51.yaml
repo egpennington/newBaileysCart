@@ -1,0 +1,32 @@
+# New in BC-PLAY-READY-01 R1a (PL authorization 2026-12-01; App Check plumbing). Unallocated ID.
+id: PL-PP-WP03-51
+name: "App Check: enforced on every callable outside the demo emulator; hosted Android builds attest every callable with Play Integrity and send nothing without a token"
+feature: "backend/functions/src/callable/appCheck.ts (callableOptions on all 13 onCall exports); release HostedEnvironment (PlayIntegrityAppCheckProviderFactory, X-Firebase-AppCheck header); CallableBackend"
+suite: PS-ACCESS-ISOLATION
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "BC-PLAY-READY-01 R1a (local only; no hosted project)"
+slice_coverage: "PARTIAL. Hosted enforcement (Functions and Firestore) can be verified only after R4 (Gate C, A3). The debug build installs no App Check provider: the emulators do not check it, and the Firebase debug provider would call Google's production App Check service."
+preconditions:
+  - "R1a tree"
+steps:
+  - "Backend unit test appCheck.test.ts"
+  - "Release unit test HostedEnvironmentTest; contract v2 requires the Play Integrity provider class and forbids appcheck/debug"
+  - "Backend emulator suite, with enforcement off only in the demo emulator"
+  - "NC-131: enforcement switched off everywhere"
+expected:
+  - "enforceAppCheck=true in every runtime except FUNCTIONS_EMULATOR=true with a demo- project"
+  - "Release requires App Check; without a token nothing is sent (Unreachable)"
+  - "Emulator suite unchanged: callables verify auth; a missing App Check token is accepted only in the demo emulator"
+evidence:
+  - "Backend unit tests 367/367; backend emulator tests 414/414 (C:/dev/bc-r1a-evidence/backend/emulator-tests.log)"
+  - "NC-131: CAUGHT (attempt 1 and its rerun INVALID: the first mutant did not compile; kept as superseded)"
+depths:
+  D1: "local PASS"
+  D2: "local PASS (emulator)"
+  D3: "NOT_RUN (hosted, R4)"
+  D4: "NOT_RUN (GAI)"
+notes: "Firestore App Check enforcement is a console setting of the hosted project (R4). Play Integrity needs the Play app-signing certificate (R3)."
+status: "PARTIAL: local plumbing PASS; hosted enforcement NOT_RUN (R4); GAI D4 pending"

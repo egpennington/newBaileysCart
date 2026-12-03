@@ -66,8 +66,9 @@ sealed interface EngineScreen {
 }
 
 /**
- * BC-FAMILY-SYNC-01 Step 2: one signed-in user's view of one shared family list (debug source set
- * only; Sync Contract Rev 2 sections 2-5).
+ * BC-FAMILY-SYNC-01 Step 2: one signed-in user's view of one shared family list (Sync Contract
+ * Rev 2 sections 2-5). BC-PLAY-READY-01 R1a: shared by every build type (main source set); the
+ * environment (emulator or hosted) is chosen by the adapters, never here.
  *
  * Every task and every adapter callback runs on [serial] (one thread, in order), so all fields
  * below are confined to it.
@@ -84,6 +85,8 @@ sealed interface EngineScreen {
  *  - Listeners are attached only while visible ([onVisible]) and detached, with the Firestore
  *    network disabled, when hidden ([onHidden]). Retries use bounded backoff and run only while visible.
  *  - Old-epoch operations are quarantined or rejected, never re-tagged.
+ *  - R1a D-11: sign-out ([discardForSignOut]) and "Reset this device's copy" ([resetLocalCopy])
+ *    remove this (user, family) store key first; neither sends anything.
  */
 class FamilySyncEngine(
     private val uid: String,
@@ -111,6 +114,9 @@ class FamilySyncEngine(
     private var inFlight = false
     private var revoked = false
 
+    /** The reason of the last Locked screen; the only state [resetLocalCopy] acts on. */
+    private var lockReason: String? = null
+
     /** Set by a PERMISSION_DENIED listener error; the listener is re-attached only on the next resume. */
     private var deniedSinceResume = false
     private var connection = Connection.CONNECTING
@@ -128,7 +134,12 @@ class FamilySyncEngine(
         visible = true
         deniedSinceResume = false
         verified = false
-        if (revoked || session == null) return@submit
+        resumeNetwork()
+    }
+
+    /** The visible-and-open half of [onVisible]; also used after a store is reopened by [resetLocalCopy]. */
+    private fun resumeNetwork() {
+        if (revoked || session == null) return
         hub.setNetworkEnabled(true)
         trace("op=NETWORK enabled=true")
         if (connection != Connection.CHECKING_ACCESS) connection = Connection.CONNECTING
@@ -183,6 +194,63 @@ class FamilySyncEngine(
         mutate { ob -> ob.enqueue(OpId.random(), ob.key, ob.currentEpoch, ItemCommand.Delete(itemId), image) }
     }
 
+    /** Locked screen "Try again": reopen the store without changing anything on disk. */
+    fun retryOpen() = submit {
+        if (session != null || revoked) return@submit
+        open()
+        if (visible) resumeNetwork()
+    }
+
+    /**
+     * R1a D11-4, "Reset this device's copy" (only after the user confirmed it): only while the store is
+     * Locked. The (user, family) store is removed key first, or, when the reason is a missing tag key,
+     * every store under this app's family-store root (none of them can be read without that key).
+     * The store is then created afresh and the list downloads again; unsent changes in the removed copy
+     * are lost. Nothing is sent.
+     */
+    fun resetLocalCopy() = submit {
+        val reason = lockReason ?: return@submit
+        if (session != null || revoked) return@submit
+        val outcome = try {
+            stores.reset(uid, familyId, reason)
+        } catch (_: Exception) {
+            PurgeOutcome.FAILED
+        }
+        trace("op=RESET reason=$reason outcome=$outcome")
+        if (outcome == PurgeOutcome.FAILED) {
+            emit(EngineScreen.Locked(reason))
+            return@submit
+        }
+        open()
+        if (visible) resumeNetwork()
+    }
+
+    /**
+     * R1a D11-3, sign-out (only after the user confirmed it): final, like [close]. The listener and
+     * retries stop, the store is closed, then this (user, family) store is purged key first. Unsent
+     * changes are discarded, never sent. [done] runs on [serial] with the purge outcome.
+     */
+    fun discardForSignOut(done: (PurgeOutcome) -> Unit) {
+        if (!closed.compareAndSet(false, true)) {
+            serial.execute { done(PurgeOutcome.FAILED) }
+            return
+        }
+        serial.execute {
+            detach()
+            stopRetry()
+            closeSession()
+            outbox = null
+            snapshot = null
+            val outcome = try {
+                stores.purge(uid, familyId)
+            } catch (_: Exception) {
+                PurgeOutcome.FAILED
+            }
+            trace("op=SIGNOUT_PURGE outcome=$outcome")
+            done(outcome)
+        }
+    }
+
     /** Final. The store is closed on the serial thread; no later task or callback does anything. */
     fun close() {
         if (!closed.compareAndSet(false, true)) return
@@ -217,10 +285,14 @@ class FamilySyncEngine(
             StoreOpen.Locked("OPEN_ERROR")
         }
         when (opened) {
-            is StoreOpen.Locked -> emit(EngineScreen.Locked(opened.reason))
+            is StoreOpen.Locked -> {
+                lockReason = opened.reason
+                emit(EngineScreen.Locked(opened.reason))
+            }
             is StoreOpen.Opened -> {
                 val s = opened.session
                 session = s
+                lockReason = null
                 val loaded = try {
                     val recovered = s.recover()
                     val ob = recovered ?: FamilyOutbox.empty(s.key, FamilyEpoch.of(epochHint ?: 1) ?: FamilyEpoch.INITIAL).also {
@@ -232,6 +304,7 @@ class FamilySyncEngine(
                 }
                 if (loaded == null) {
                     closeSession()
+                    lockReason = "STATE_UNREADABLE"
                     emit(EngineScreen.Locked("STATE_UNREADABLE"))
                     return
                 }

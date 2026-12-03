@@ -2,13 +2,10 @@ package com.penningtonlabs.baileyscart.family
 
 import android.content.Context
 import com.google.firebase.FirebaseApp
-import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.firestore.FirebaseFirestoreSettings
-import com.google.firebase.firestore.MemoryCacheSettings
 import com.google.firebase.firestore.MetadataChanges
 import com.penningtonlabs.baileyscart.core.model.offline.Category
 import com.penningtonlabs.baileyscart.core.model.offline.ItemCommand
@@ -19,60 +16,21 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.Executor
 
 /**
- * BC-FAMILY-SYNC-01 Step 2 (debug source set only; Sync Contract Rev 2 section 6): the Firebase
- * client, pointed ONLY at the local Emulator Suite. There is no google-services.json, the project ID
- * is the `demo-` emulator project, and the app ID and API key below are fixed placeholders that no
- * real Firebase project accepts. The release source set contains none of this
- * (scripts/check-release-isolation.sh).
- */
-object EmulatorFirebase {
-    const val PROJECT_ID = "demo-newbaileyscart"
-
-    /** The Android emulator's address for the host machine (network_security_config allows only this). */
-    const val HOST = "10.0.2.2"
-    const val AUTH_PORT = 9099
-    const val FIRESTORE_PORT = 8080
-    const val FUNCTIONS_PORT = 5001
-
-    private const val APP_NAME = "bc-family-sync-emulator"
-
-    @Volatile private var app: FirebaseApp? = null
-
-    @Synchronized
-    fun app(context: Context): FirebaseApp {
-        app?.let { return it }
-        val options = FirebaseOptions.Builder()
-            .setProjectId(PROJECT_ID)
-            .setApplicationId("1:000000000000:android:0000000000000000")
-            .setApiKey("demo-emulator-only-not-a-key")
-            .build()
-        val created = FirebaseApp.initializeApp(context.applicationContext, options, APP_NAME)
-        FirebaseAuth.getInstance(created).useEmulator(HOST, AUTH_PORT)
-        FirebaseFirestore.getInstance(created).apply {
-            useEmulator(HOST, FIRESTORE_PORT)
-            // Rev 2 section 5: memory-only cache. SQLCipher stays the only persistent copy.
-            firestoreSettings = FirebaseFirestoreSettings.Builder()
-                .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build())
-                .build()
-        }
-        app = created
-        return created
-    }
-}
-
-/**
- * Callables over the Functions EMULATOR, using the callable HTTP protocol directly (POST
- * `{"data": ...}` with the Auth ID token as a Bearer token; the reply is `{"result": ...}` or
- * `{"error": {status, message, details}}`). The firebase-functions SDK is deliberately not used: it
- * requires firebase-iid, which contacts Google's production Installations service.
+ * Callables over the callable HTTP protocol directly (POST `{"data": ...}` with the Auth ID token as
+ * a Bearer token; the reply is `{"result": ...}` or `{"error": {status, message, details}}`). The
+ * firebase-functions SDK is deliberately not used: it requires firebase-iid, which contacts Google's
+ * Installations service. BC-PLAY-READY-01 R1a: the URL and App Check come from the build type's
+ * [FamilyEnvironment]; when App Check is required and no token is available, nothing is sent and the
+ * result is Unreachable (no server decision, bounded retry).
  * Every callback is delivered on [callbacks]; network I/O runs on [FamilySyncRuntime.io].
  */
-class EmulatorBackend(context: Context, private val callbacks: Executor) : FamilyBackend {
-    private val auth = FirebaseAuth.getInstance(EmulatorFirebase.app(context))
+class CallableBackend(context: Context, private val callbacks: Executor) : FamilyBackend {
+    private val app: FirebaseApp = FamilyFirebase.app(context)
+    private val env: FamilyEnvironment = FamilyFirebase.environment
+    private val auth = FirebaseAuth.getInstance(app)
 
     override fun getSession(done: (CallResult<List<SessionFamily>>) -> Unit) =
         call("accountGetSession", mapOf("apiVersion" to API_VERSION), done) { data ->
@@ -142,16 +100,33 @@ class EmulatorBackend(context: Context, private val callbacks: Executor) : Famil
         user.getIdToken(false).addOnCompleteListener(FamilySyncRuntime.io) { t ->
             val token = if (t.isSuccessful) t.result?.token else null
             // No token (for example offline with an expired token): no server decision.
-            val result: CallResult<T> = if (token == null) CallResult.Unreachable else post(name, token, body, parse)
-            // Outcome class only: no request data, names, tokens or uids.
-            FamilySyncRuntime.trace("op=CALL name=$name result=${traceOf(result)}")
-            callbacks.execute { done(result) }
+            if (token == null) {
+                finish(name, CallResult.Unreachable, done)
+                return@addOnCompleteListener
+            }
+            env.appCheckToken(app, FamilySyncRuntime.io) { appCheck ->
+                val result: CallResult<T> = if (env.appCheckRequired && appCheck == null) {
+                    CallResult.Unreachable // never send an unattested call; retried with backoff
+                } else {
+                    post(name, token, appCheck, body, parse)
+                }
+                finish(name, result, done)
+            }
         }
     }
 
-    private fun <T> post(name: String, token: String, body: Map<String, Any>, parse: (Map<*, *>) -> T): CallResult<T> {
-        val url = URL("http://${EmulatorFirebase.HOST}:${EmulatorFirebase.FUNCTIONS_PORT}/${EmulatorFirebase.PROJECT_ID}/$REGION/$name")
-        val conn = url.openConnection() as HttpURLConnection
+    private fun <T> finish(name: String, result: CallResult<T>, done: (CallResult<T>) -> Unit) {
+        // Outcome class only: no request data, names, tokens or uids.
+        FamilySyncRuntime.trace("op=CALL name=$name result=${traceOf(result)}")
+        callbacks.execute { done(result) }
+    }
+
+    private fun <T> post(name: String, token: String, appCheck: String?, body: Map<String, Any>, parse: (Map<*, *>) -> T): CallResult<T> {
+        val conn = try {
+            env.callableUrl(name).openConnection() as HttpURLConnection
+        } catch (_: IOException) {
+            return CallResult.Unreachable
+        }
         return try {
             conn.requestMethod = "POST"
             conn.connectTimeout = TIMEOUT_MS
@@ -159,6 +134,7 @@ class EmulatorBackend(context: Context, private val callbacks: Executor) : Famil
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             conn.setRequestProperty("Authorization", "Bearer $token")
+            if (appCheck != null) conn.setRequestProperty("X-Firebase-AppCheck", appCheck)
             conn.outputStream.use { it.write(JSONObject(mapOf("data" to body)).toString().toByteArray(Charsets.UTF_8)) }
             val status = conn.responseCode
             val stream = if (status in 200..299) conn.inputStream else conn.errorStream
@@ -179,7 +155,6 @@ class EmulatorBackend(context: Context, private val callbacks: Executor) : Famil
     companion object {
         const val API_VERSION = "v0.4"
 
-        private const val REGION = "us-central1"
         private const val TIMEOUT_MS = 15_000
 
         private fun traceOf(r: CallResult<*>): String = when (r) {
@@ -231,7 +206,7 @@ class EmulatorBackend(context: Context, private val callbacks: Executor) : Famil
 
 /** Firestore listeners on the read model (Rev 2 section 1). Events are delivered on [callbacks]. */
 class FirestoreListHub(context: Context, private val callbacks: Executor) : ListHub {
-    private val firestore = FirebaseFirestore.getInstance(EmulatorFirebase.app(context))
+    private val firestore = FirebaseFirestore.getInstance(FamilyFirebase.app(context))
 
     override fun attach(familyId: String, onEvent: (ListEvent) -> Unit): ListHub.Attachment {
         val family = firestore.collection("families").document(familyId)

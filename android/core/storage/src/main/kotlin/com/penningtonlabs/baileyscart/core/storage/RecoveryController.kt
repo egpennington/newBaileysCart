@@ -14,6 +14,12 @@ sealed interface SetAsideResult {
     data class Done(val quarantineDir: File) : SetAsideResult
     data object NotAcknowledged : SetAsideResult
     data object NothingToSetAside : SetAsideResult
+
+    /**
+     * R1a (BC-LP3-DEFER-REL (c)): [RecoveryController.MAX_QUARANTINE_SETS] set-asides are already kept
+     * under this root. Nothing was moved or deleted; the caller must not retry in a loop.
+     */
+    data object QuarantineFull : SetAsideResult
 }
 
 /**
@@ -21,10 +27,14 @@ sealed interface SetAsideResult {
  * into quarantine/<tag>-<n>/. The Keystore alias is not deleted (its name stays inside the moved .dek).
  * An intent marker is written (fsync + atomic rename) before the first move so an interrupted set-aside
  * resumes idempotently. Nothing is ever deleted, salvaged or replayed.
+ *
+ * R1a: the quarantine is capped at [MAX_QUARANTINE_SETS] set-aside directories per root; a further
+ * set-aside is refused ([SetAsideResult.QuarantineFull]) before anything is written or moved. An
+ * interrupted set-aside (marker present) always resumes, whatever the count.
  */
 class RecoveryController(private val keys: KeyManager) {
-    /** Test-only crash injection between moves (no-op normally). */
-    @Volatile var afterMove: (fileName: String) -> Unit = { }
+    /** Crash injection between moves: settable only in this module's DEBUG source set (tests); a no-op in release. */
+    internal val moveHooks = MoveHooks()
 
     private fun marker(tag: AccountTag) = File(keys.root, "${tag.hex}.recovery")
 
@@ -40,6 +50,7 @@ class RecoveryController(private val keys: KeyManager) {
         if (pending(tag)) return resume(tag)
         val present = candidates(tag).filter { it.exists() }
         if (present.isEmpty()) return SetAsideResult.NothingToSetAside
+        if (quarantineSets() >= MAX_QUARANTINE_SETS) return SetAsideResult.QuarantineFull
         val quarantineRoot = File(keys.root, "quarantine").apply { mkdirs() }
         var n = 1
         while (File(quarantineRoot, "${tag.hex}-$n").exists()) n++
@@ -66,7 +77,7 @@ class RecoveryController(private val keys: KeyManager) {
             val dst = File(dest, name)
             if (src.exists() && !dst.exists()) {
                 Files.move(src.toPath(), dst.toPath(), StandardCopyOption.ATOMIC_MOVE)
-                afterMove(name)
+                moveHooks.moved(name)
             } else {
                 check(!src.exists()) { "both source and destination exist for $name; refusing to overwrite" }
             }
@@ -74,5 +85,13 @@ class RecoveryController(private val keys: KeyManager) {
         KeyManager.writeAtomically(File(dest, "SET_ASIDE_COMPLETE"), "acknowledged; nothing deleted\n".toByteArray(Charsets.US_ASCII))
         Files.move(m.toPath(), File(dest, "recovery-marker.txt").toPath(), StandardCopyOption.ATOMIC_MOVE)
         return SetAsideResult.Done(dest)
+    }
+
+    /** Set-aside directories currently kept under this root's quarantine. */
+    fun quarantineSets(): Int = File(keys.root, "quarantine").listFiles()?.count { it.isDirectory } ?: 0
+
+    companion object {
+        /** R1a cap (BC-LP3-DEFER-REL (c)). */
+        const val MAX_QUARANTINE_SETS: Int = 3
     }
 }

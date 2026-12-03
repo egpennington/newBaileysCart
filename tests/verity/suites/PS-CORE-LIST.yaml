@@ -22,3 +22,6 @@ proofpoints_in_bc_family_sync_01:
 scope_note_bc_family_sync_01_step2: "BC-FAMILY-SYNC-01 Step 2 adds the Android debug client: two-emulator UI sync, offline queue and reconciliation, listener lifecycle, revocation purge, household isolation from Android identities and the release boundary. Local only; FORGE and GAI D4 pending."
 proofpoints_in_bc_family_sync_01_step2:
   - PL-PP-WP03-41 (partial)
+scope_note_bc_play_ready_r1a: "BC-PLAY-READY-01 R1a (PL-authorized 2026-12-01): the family app, its encrypted storage and the Firebase client move to the main source set; emulator configuration stays debug-only and release has no hosted project yet. Local evidence; FORGE and GAI D4 pending."
+proofpoints_in_bc_play_ready_r1a:
+  - PL-PP-WP03-49 (partial)

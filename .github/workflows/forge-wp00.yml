@@ -156,6 +156,26 @@ jobs:
       - name: Gradle repository routing summary (BC-CI-429-REL-01)
         if: always()
         run: bash ../scripts/forge/gradle/routing-summary.sh "$RUNNER_TEMP/gradle-diag" android
+      # BC-PLAY-READY-01 R1a (PL authorization A4; PL-PP-WP03-47): release isolation contract v2 on the
+      # APKs built above. The release APK must PASS; the debug APK is the positive control and must FAIL.
+      - name: Release isolation contract v2 (PL-PP-WP03-47)
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/release-isolation"
+          bash ../scripts/check-release-isolation.sh app/build/outputs/apk/release/app-release-unsigned.apk "$out/release"
+          if bash ../scripts/check-release-isolation.sh app/build/outputs/apk/debug/app-debug.apk "$out/debug-positive-control"; then
+            echo "positive control: the debug APK passed the release contract, so the check is not detecting anything"
+            exit 1
+          fi
+          echo "positive control: debug APK FAILED as required"
+      - name: Upload release isolation evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-isolation-evidence
+          path: ${{ runner.temp }}/release-isolation/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

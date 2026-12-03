@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,13 +18,9 @@ import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicLong
 
-/** Process-wide threads for the family sync debug app (debug source set only). */
+/** Process-wide threads for the family app. */
 internal object FamilySyncRuntime {
-    /** Logcat tag of the BC-FAMILY-SYNC-01 trace. Must never appear in a release build. */
-    const val TRACE_TAG = "BCFS-TRACE"
-
     /** One serial thread: every engine task, store call and adapter callback, in order. */
     val serial: Executor = Executors.newSingleThreadExecutor { r -> Thread(r, "family-sync") }
 
@@ -39,12 +34,8 @@ internal object FamilySyncRuntime {
         return@RetryScheduler { f.cancel(false) }
     }
 
-    private val seq = AtomicLong()
-
-    /** No list contents, names, emails, tokens or uids are traced. */
-    fun trace(line: String) {
-        Log.i(TRACE_TAG, "seq=${seq.incrementAndGet()} $line")
-    }
+    /** No list contents, names, emails, tokens or uids are traced. Debug: logcat; release: nothing. */
+    fun trace(line: String) = familyEnvironment().trace(line)
 }
 
 sealed interface FamilyUi {
@@ -66,20 +57,35 @@ sealed interface FamilyUi {
     data class Revoked(val unsent: Int, val outcome: PurgeOutcome) : FamilyUi
 }
 
+/** The sign-out confirmation (D11-3). [unsent] is null when the count is not known (store locked or opening). */
+data class SignOutPrompt(val unsent: Int?)
+
 /**
- * BC-FAMILY-SYNC-01 Step 2: the debug family-sharing screen state. Signs in to the Auth EMULATOR
- * with email and password (verification through the emulator's out-of-band link), finds or creates
- * a household with the Step 1 callables, and runs one [FamilySyncEngine] for it.
+ * BC-FAMILY-SYNC-01 Step 2: the family-sharing screen state. Signs in with email and password,
+ * finds or creates a household with the Step 1 callables, and runs one [FamilySyncEngine] for it.
+ * BC-PLAY-READY-01 R1a: shared by every build type; the build type's [FamilyEnvironment] decides
+ * the backend (debug: the Emulator Suite). D-11: stores open only for the signed-in, verified
+ * account ([VerifiedStoreGate]); sign-out is confirmed and purges this account's local copies.
  */
 class FamilyViewModel(application: Application) : AndroidViewModel(application) {
     var ui: FamilyUi by mutableStateOf(FamilyUi.Starting)
         private set
 
+    /** Non-null while the sign-out confirmation is shown. */
+    var signOutPrompt: SignOutPrompt? by mutableStateOf(null)
+        private set
+
+    /** The environment banner (empty in customer builds). */
+    val banner: String = FamilyFirebase.environment.banner
+
     private val main = Handler(Looper.getMainLooper())
     private val mainExecutor = Executor { main.post(it) }
-    private val auth = FirebaseAuth.getInstance(EmulatorFirebase.app(application))
-    private val backend = EmulatorBackend(application, mainExecutor)
+    private val auth = FirebaseAuth.getInstance(FamilyFirebase.app(application))
+    private val backend = CallableBackend(application, mainExecutor)
     private val prefs = application.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val stores: FamilyStoreFactory = VerifiedStoreGate(EncryptedFamilyStore(application)) { uid ->
+        auth.currentUser?.let { it.uid == uid && it.isEmailVerified } == true
+    }
 
     private var engine: FamilySyncEngine? = null
     private var familyId: String? = null
@@ -124,7 +130,7 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
                 return@addOnCompleteListener
             }
             user.sendEmailVerification().addOnCompleteListener(mainExecutor) {
-                ui = FamilyUi.Unverified(email.trim(), "Verification email sent (emulator).")
+                ui = FamilyUi.Unverified(email.trim(), "Verification email sent.")
             }
         }
     }
@@ -167,10 +173,82 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun signOut() {
-        closeEngine()
+    /** Step 1 of sign-out (D11-3): always confirmed first, showing the unsent changes it will discard. */
+    fun requestSignOut() {
+        val screen = (ui as? FamilyUi.InFamily)?.screen
+        val unsent = when {
+            engine == null -> 0
+            screen is EngineScreen.Ready -> screen.view.pending
+            else -> null // the store is locked or still opening: the count is not known
+        }
+        signOutPrompt = SignOutPrompt(unsent)
+    }
+
+    fun cancelSignOut() {
+        signOutPrompt = null
+    }
+
+    /**
+     * Step 2, after confirmation: the open store and every other family store this account used on
+     * this device are purged key first (nothing is sent), then the account is signed out.
+     */
+    fun confirmSignOut() {
+        signOutPrompt = null
+        val uid = auth.currentUser?.uid
+        if (uid == null) {
+            closeEngine()
+            ui = FamilyUi.SignedOut()
+            return
+        }
+        ui = FamilyUi.SignedOut(busy = true)
+        val known = prefs.getStringSet(familiesKey(uid), emptySet()).orEmpty().toSet()
+        val e = engine
+        val openFamily = familyId
+        engine = null
+        familyId = null
+        val outcomes = ArrayList<PurgeOutcome>()
+        val purgeRest: () -> Unit = {
+            // On the serial thread, after the engine's own purge (or directly when none is open).
+            for (fid in known - setOfNotNull(openFamily)) {
+                outcomes += try {
+                    stores.purge(uid, fid)
+                } catch (_: Exception) {
+                    PurgeOutcome.FAILED
+                }
+            }
+            FamilySyncRuntime.trace("op=SIGNOUT_DONE stores=${outcomes.size} failed=${outcomes.count { it == PurgeOutcome.FAILED }}")
+            main.post { finishSignOut(uid, outcomes) }
+        }
+        if (e != null && openFamily != null) {
+            e.discardForSignOut { outcome ->
+                outcomes += outcome
+                purgeRest()
+            }
+        } else {
+            e?.close()
+            FamilySyncRuntime.serial.execute(purgeRest)
+        }
+    }
+
+    private fun finishSignOut(uid: String, outcomes: List<PurgeOutcome>) {
+        val failed = outcomes.any { it == PurgeOutcome.FAILED }
+        prefs.edit {
+            remove(lastFamilyKey(uid))
+            remove(ownerKey(uid))
+            if (!failed) remove(familiesKey(uid))
+        }
         auth.signOut()
-        ui = FamilyUi.SignedOut()
+        ui = FamilyUi.SignedOut(message = if (failed) "Signed out. This phone's saved copy couldn't be fully removed." else null)
+    }
+
+    /** Locked store: open it again without changing anything. */
+    fun retryOpen() {
+        engine?.retryOpen()
+    }
+
+    /** Locked store, after the user confirmed "Reset this device's copy" (D11-4). */
+    fun resetLocalCopy() {
+        engine?.resetLocalCopy()
     }
 
     // ---- household -----------------------------------------------------------------------------
@@ -206,7 +284,7 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
                 else -> if (last != null) {
                     openFamily(uid, last, null, owner = prefs.getBoolean(ownerKey(uid), false))
                 } else {
-                    ui = FamilyUi.NoFamily(message = "Can't reach the emulator. Try again.")
+                    ui = FamilyUi.NoFamily(message = "Can't reach the service. Try again.")
                 }
             }
         }
@@ -270,14 +348,15 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
         prefs.edit {
             putString(lastFamilyKey(uid), fid)
             putBoolean(ownerKey(uid), owner)
+            putStringSet(familiesKey(uid), prefs.getStringSet(familiesKey(uid), emptySet()).orEmpty() + fid)
         }
         ui = FamilyUi.InFamily(EngineScreen.Opening, owner)
         val e = FamilySyncEngine(
             uid = uid,
             familyId = fid,
             epochHint = epoch,
-            stores = EncryptedFamilyStore(getApplication()),
-            backend = EmulatorBackend(getApplication(), FamilySyncRuntime.serial),
+            stores = stores,
+            backend = CallableBackend(getApplication(), FamilySyncRuntime.serial),
             hub = FirestoreListHub(getApplication(), FamilySyncRuntime.serial),
             serial = FamilySyncRuntime.serial,
             scheduler = FamilySyncRuntime.scheduler,
@@ -341,15 +420,18 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
         is CallResult.Ok -> "OK"
         is CallResult.Rejected -> r.code
         CallResult.Unauthenticated -> "UNAUTHENTICATED"
-        CallResult.Unreachable -> "the emulator can't be reached"
+        CallResult.Unreachable -> "the service can't be reached"
     }
 
     private companion object {
-        const val PREFS = "bc_family_sync_debug"
+        const val PREFS = "bc_family"
 
         /** The family ID only (no list data): which saved store to open while offline. */
-        fun lastFamilyKey(uid: String) = "lastFamily:" + EncryptedFamilyStore.storageIdentity(uid, "")
+        fun lastFamilyKey(uid: String) = "lastFamily:" + EncryptedFamilyStore.accountPrefsKey(uid)
 
-        fun ownerKey(uid: String) = "owner:" + EncryptedFamilyStore.storageIdentity(uid, "")
+        fun ownerKey(uid: String) = "owner:" + EncryptedFamilyStore.accountPrefsKey(uid)
+
+        /** Every family store this account opened on this device: all are purged at sign-out (D11-3). */
+        fun familiesKey(uid: String) = "families:" + EncryptedFamilyStore.accountPrefsKey(uid)
     }
 }

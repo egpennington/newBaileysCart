@@ -57,30 +57,32 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.activity.compose)
 
-    // BC-S2-LOCAL-PERSIST LP-2 (PL-authorized; LP-0 D-2 amendment): encrypted storage for the
-    // debug LOCAL DEMO only. Never implementation/api: release must not contain :core:storage,
-    // Room, androidx.sqlite or SQLCipher (NC-98; scripts/check-release-isolation.sh).
-    debugImplementation(project(":core:storage"))
-
-    // BC-FAMILY-SYNC-01 Step 2 (PL-approved; Sync Contract Rev 2 section 6): the Firebase Android SDK
-    // for the DEBUG family-sharing app, talking only to the local Emulator Suite. debugImplementation
-    // only: release must contain no com.google.firebase classes (scripts/check-release-isolation.sh).
-    // No firebase-functions SDK: it requires firebase-iid, which calls Google's production
-    // Installations service. Callables are invoked over the callable HTTP protocol instead.
-    debugImplementation(platform(libs.firebase.bom))
-    debugImplementation(libs.firebase.auth)
-    debugImplementation(libs.firebase.firestore)
+    // BC-PLAY-READY-01 R1a (PL-authorized 2026-12-01; D-11): the family app and its encrypted storage
+    // are in the main source set. Release now contains :core:storage, Room, androidx.sqlite, SQLCipher
+    // and the Firebase Android SDK (Auth, Firestore). What release must NOT contain (emulator
+    // configuration, demo identities, test hooks, the LOCAL DEMO, App Check debug provider, firebase
+    // functions/iid/installations/analytics) is enforced by scripts/check-release-isolation.sh
+    // (contract v2), which FORGE runs on every FULL build (PL authorization A4).
+    // No firebase-functions SDK: it requires firebase-iid, which calls Google's Installations service.
+    // Callables are invoked over the callable HTTP protocol instead.
+    implementation(project(":core:storage"))
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.firestore)
+    // App Check for the hosted environment only (Play Integrity provider). Debug talks to the
+    // emulators, which do not check App Check, and installs no provider (no Google App Check calls).
+    releaseImplementation(libs.firebase.appcheck.playintegrity)
     constraints {
-        // Keep the transitive versions resolved and checksummed in the PL-approved fetch session
-        // (2026-11-27): without firebase-functions, conflict resolution would otherwise fall back to
-        // older okio / kotlin-stdlib-jdk7/8 versions that were never fetched or verified.
-        debugImplementation("com.squareup.okio:okio:3.6.0")
-        debugImplementation("org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.10")
-        debugImplementation("org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.10")
+        // Keep the transitive versions resolved and checksummed in the PL-approved fetch sessions
+        // (2026-11-27; R1a 2026-12-01): without firebase-functions, conflict resolution would otherwise
+        // fall back to older okio / kotlin-stdlib-jdk7/8 versions that were never fetched or verified.
+        implementation(libs.pin.okio)
+        implementation(libs.pin.kotlin.stdlib.jdk7)
+        implementation(libs.pin.kotlin.stdlib.jdk8)
         // PR #40 FORGE osv-scanner finding (PL-authorized 2026-11-27): firebase-firestore 27.2.0 ->
-        // io.grpc 1.84.0 brings guava 33.6.0-android onto the DEBUG classpaths only.
-        debugImplementation("com.google.guava:guava:33.7.2-android") {
-            because("GHSA-xxph-c9ww-hj94 / CVE-2026-102554 against 33.6.0-android (via firebase-firestore -> io.grpc 1.84.0); debug only")
+        // io.grpc 1.84.0 brings guava 33.6.0-android; R1a extends the pin to every app classpath.
+        implementation(libs.pin.guava.android) {
+            because("GHSA-xxph-c9ww-hj94 / CVE-2026-102554 against 33.6.0-android (via firebase-firestore -> io.grpc 1.84.0)")
         }
     }
 

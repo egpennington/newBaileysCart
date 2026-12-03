@@ -121,14 +121,14 @@ class AccountStore private constructor(
         /** Loaded native SQLCipher; call before any direct SQLCipher use in tests. */
         internal fun ensureNativeLoaded() = Unit
 
-        fun open(context: Context, keys: KeyManager, session: FakeVerifiedSession, recovery: RecoveryController): OpenResult =
+        fun open(context: Context, keys: KeyManager, session: VerifiedSession, recovery: RecoveryController): OpenResult =
             open(context, keys, session, recovery, observer = null)
 
         /** As [open], with a per-open [observer] of each connection (SR-1; module tests only). */
         internal fun open(
             context: Context,
             keys: KeyManager,
-            session: FakeVerifiedSession,
+            session: VerifiedSession,
             recovery: RecoveryController,
             observer: ConnectionObserver?,
         ): OpenResult {

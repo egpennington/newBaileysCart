@@ -7,10 +7,10 @@ import com.penningtonlabs.baileyscart.core.model.offline.ServerItem
 import com.penningtonlabs.baileyscart.core.model.offline.ServerSnapshot
 
 /*
- * BC-FAMILY-SYNC-01 Step 2 (debug source set only; Sync Contract Rev 2). The ports between the
- * family sync engine and the outside world. The engine is pure Kotlin, so JVM tests drive it with
- * fakes; the Firebase emulator adapter (EmulatorBackend.kt) and the SQLCipher adapter
- * (EncryptedFamilyStore.kt) are the only production implementations, and both are debug-only.
+ * BC-FAMILY-SYNC-01 Step 2 (Sync Contract Rev 2). The ports between the family sync engine and the
+ * outside world. The engine is pure Kotlin, so JVM tests drive it with fakes. BC-PLAY-READY-01 R1a:
+ * these and their production adapters (FirebaseAdapters.kt, EncryptedFamilyStore.kt) are in the
+ * main source set; which backend they reach is decided only by the build type's FamilyEnvironment.
  */
 
 /** The outcome of one callable. Only [Rejected] carries a server decision. */
@@ -116,6 +116,29 @@ interface FamilyStoreFactory {
      * FIRST, then the database, WAL, journal and key files of that one (uid, family) store.
      */
     fun purge(uid: String, familyId: String): PurgeOutcome
+
+    /**
+     * R1a D11-4 "Reset this device's copy" for a store that is Locked for [reason]: remove it key
+     * first so it can be created afresh. For a missing tag key, every store under the same root is
+     * unreadable, so all of them are removed (key first). No session may be open.
+     */
+    fun reset(uid: String, familyId: String, reason: String): PurgeOutcome
+}
+
+/**
+ * R1a D-11: a store is opened only for the signed-in account with a verified email. Purge and
+ * reset (local deletion only) are always allowed.
+ */
+class VerifiedStoreGate(
+    private val inner: FamilyStoreFactory,
+    private val isVerified: (uid: String) -> Boolean,
+) : FamilyStoreFactory by inner {
+    override fun open(uid: String, familyId: String): StoreOpen =
+        if (isVerified(uid)) inner.open(uid, familyId) else StoreOpen.Locked(EMAIL_NOT_VERIFIED)
+
+    companion object {
+        const val EMAIL_NOT_VERIFIED = "EMAIL_NOT_VERIFIED"
+    }
 }
 
 /** Delayed work while the app is visible (bounded retry backoff). Cancelled when hidden. */

@@ -22,23 +22,6 @@ import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 
-/**
- * Synthetic, test-only "verified" session. Only fictional `demo-` identities are accepted; a real UID
- * can never enter the spike. toString() is redacted.
- */
-class FakeVerifiedSession(uid: String) {
-    internal val uid: String
-
-    init {
-        require(uid.startsWith("demo-") && uid.length in 6..64 && uid.all { it.isLetterOrDigit() || it == '-' }) {
-            "spike accepts fictional demo- identities only"
-        }
-        this.uid = uid
-    }
-
-    override fun toString(): String = "FakeVerifiedSession(<redacted>)"
-}
-
 /** Opaque, non-reversible account tag (128-bit HMAC, hex). Used in file names and aliases only. */
 @JvmInline
 value class AccountTag(val hex: String) {
@@ -111,7 +94,7 @@ class KeyManager(val root: File, private val aliasPrefix: String) {
         root.listFiles()?.any { it.isFile && (it.name.endsWith(".db") || it.name.endsWith(".dek")) } == true
 
     /** Returns null (fail closed) if the tag key is missing while account files already exist. */
-    fun accountTag(session: FakeVerifiedSession): AccountTag? {
+    fun accountTag(session: VerifiedSession): AccountTag? {
         val existing = keyStore.getKey(tagAlias, null) as SecretKey?
         val key = existing ?: if (anyAccountFiles()) return null else generateTagKey()
         val mac = Mac.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256)

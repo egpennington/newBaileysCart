@@ -171,7 +171,7 @@ class F5RegressionTest {
         assertEquals(1, before.size)
         val updated = Fx.applied(Fx.add(o1, 2, 2, "New two"))
         // Inside the CAS transaction (after compare, before writes) an out-of-band row claims (familyId, opId 2).
-        s.stores.txnHook = TxnHook { label ->
+        s.stores.hooks.hook = TxnHook { label ->
             if (label == "cas-pre-write") {
                 s.supportDb().execSQL(
                     "INSERT INTO outbox (familyId, sequence, opId, epoch, kind, itemId, state, dispatched, attempts) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -185,7 +185,7 @@ class F5RegressionTest {
         } catch (ex: SQLiteConstraintException) {
             Fx.evidence("F5 abort: ${ex.javaClass.simpleName}")
         }
-        s.stores.txnHook = TxnHook { }
+        s.stores.hooks.hook = TxnHook { }
         assertEquals("ABORT rolled back every write incl. the conflicting row and scope rev", before, MigrationFixture.rawOutbox(dbFile, km.sqlcipherKey))
         assertEquals(revBefore, scopeRev(s, "demo-fam-a"))
         s.close()

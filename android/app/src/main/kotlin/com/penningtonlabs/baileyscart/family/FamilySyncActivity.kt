@@ -9,8 +9,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.lifecycle.ViewModelProvider
 
 /**
- * BC-FAMILY-SYNC-01 Step 2: the debug-only launcher for the shared family list (emulator only).
- * Declared in the debug manifest; the release app and the LOCAL DEMO in MainActivity are unchanged.
+ * BC-FAMILY-SYNC-01 Step 2: the shared family list. BC-PLAY-READY-01 R1a: in the main source set,
+ * but declared (with its launcher) only in the DEBUG manifest, so a release build cannot start it
+ * yet; R1b makes it the app's entry point. The release app and the LOCAL DEMO are unchanged.
  *
  * Rev 2 section 5: listeners and the Firestore network are on only between onStart and onStop.
  * The network callback is registered for the same window, so nothing runs in the background.

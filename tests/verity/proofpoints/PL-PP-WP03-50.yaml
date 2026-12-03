@@ -1,0 +1,36 @@
+# New in BC-PLAY-READY-01 R1a (PL D-11 approval with safeguards, 2026-12-01). Unallocated ID.
+id: PL-PP-WP03-50
+name: "Real-account storage (D-11): derived per-(account, family) identity, verified-email gate, confirmed key-first sign-out purge, Reset this device's copy, no release test hooks, capped quarantine, safe missing tag key"
+feature: ":core:storage VerifiedSession/DerivedStoreIdentity, debug-only FakeVerifiedSession and TxnHooks/MoveHooks, RecoveryController quarantine cap; app VerifiedStoreGate, EncryptedFamilyStore.reset/wipeAll, FamilySyncEngine.discardForSignOut/resetLocalCopy/retryOpen, sign-out and reset confirmations"
+suite: PS-STORAGE-LOCAL
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: e2e
+slice: "BC-PLAY-READY-01 R1a (Android; emulator only)"
+slice_coverage: "PARTIAL. Physical ARM64, hardware-backed Keystore and physical power loss (DUR-4) remain NOT VERIFIED (D11-6); the emulators report a SOFTWARE Keystore."
+preconditions:
+  - "R1a tree; AVD 5554 for the :core:storage suite; two AVDs plus the Emulator Suite for D3"
+steps:
+  - "D1: FamilySyncEngineTest sign-out, reset, retry and store-gate tests"
+  - "D2: :core:storage connectedDebugAndroidTest (including derived identity and quarantine cap)"
+  - "D3: B signs out (confirmed); A's store is corrupted while the app is stopped, then relaunched and reset"
+  - "Negative controls NC-129, NC-130, NC-133"
+expected:
+  - "Identity = fs1- + 40 hex of SHA-256(bc-fs-v1|uid|familyId); malformed IDs rejected; no raw uid, family ID or identity in any file name or alias"
+  - "A store opens only for the signed-in account with a verified email (EMAIL_NOT_VERIFIED otherwise)"
+  - "Sign-out shows the unsent count, needs confirmation, closes the store, then purges every family store of that account key first; nothing is sent"
+  - "A Locked store offers Try again and, after confirmation, Reset this device's copy; the list downloads again; a missing tag key resets every store under the root key first"
+  - "Release builds contain no TxnHook or settable hook; a further set-aside at 3 quarantine sets is refused and moves nothing"
+evidence:
+  - "D1: app unit tests (debug 127, release 26), including 6 new D-11 engine tests"
+  - "D2: C:/dev/bc-r1a-evidence/storage-d2 (45/45 on Medium_Phone_API_37.0)"
+  - "D3: C:/dev/bc-r1a-evidence/pp-b-f/scenarios.json (D11_SIGNOUT_PURGED, PP_F_STORE_DIR_EMPTY_AFTER_PURGE, D11_LOCKED_RESET true; reason DB_UNREADABLE; trace op=RESET outcome=DONE)"
+  - "NC-129, NC-130, NC-133: CAUGHT (C:/dev/bc-r1a-evidence/nc)"
+depths:
+  D1: "local PASS"
+  D2: "local PASS (45/45)"
+  D3: "local PASS"
+  D4: "NOT_RUN (GAI)"
+notes: "Closes BC-LP3-DEFER-REL (a) (TxnHook out of release write paths), (c) (quarantine cap of 3; refused without moving anything) and (e) (TAG_KEY_MISSING now has a reset). (f) is closed by PL-PP-WP03-47 in FORGE. (g) final-WAL-frame loss: synced data is recovered from the server by re-download; unsent changes in the last frame can still be lost (unchanged, documented). (d) RESET_INCOMPLETE concerns the debug LOCAL DEMO set-aside only; the family store resets by key-first deletion. Behaviour change: sign-out now purges (Step 2 kept B's store), which also resolves the PR #40 question about files left on AVD B."
+status: "PARTIAL: R1a local D1-D3 PASS; physical-device items NOT VERIFIED; GAI D4 pending"
