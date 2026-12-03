@@ -1,6 +1,14 @@
-// BC-SEC-REMEDIATE-01 security gate boundary tests (supersede the BC-SEC-FORGE-22 exception tests).
+// Security gate boundary tests. BC-SEC-REMEDIATE-01 (no exceptions) plus BC-SEC-NPM-DEC01 (one pinned,
+// time-boxed, advisory-scoped tar exception; PL Track 3 authorization 2026-12-02).
 //
-// Part 1 exercises scripts/check-npm-audit.mjs, which now has NO advisory exceptions:
+// BC-SEC-NPM-DEC01 fixtures (real full npm audits, npm 10.9.9 / Node 22, 2026-12-02):
+//   - npm-audit-bc-sec-npm-dec01.json: the remediated lockfile (tar 7.5.24, 18 HIGH + 1 MODERATE
+//     advisories, nothing else). It is the exception's POSITIVE control: passes before the expiry.
+//   - npm-audit-bc-sec-npm-dec01-before.json: develop c377c64 (cross-spawn, websocket-driver CRITICAL;
+//     ws, tar 7.5.22 HIGH incl. GHSA-ph3c-p786-j4rp). NEGATIVE control: every finding must block.
+// The exception's clock is injected through evaluate(audit, lock, now) only.
+//
+// Part 1 exercises scripts/check-npm-audit.mjs:
 //   - fixtures/npm-audit-bc-sec-remediate-01.json is the real full npm audit of the remediated
 //     backend/functions tree (2026-11-19, npm 10.9.9 / Node 22): zero findings, so it passes;
 //   - fixtures/npm-audit-bc-sec-forge-22.json is the real report recorded on 2026-11-17, while the
@@ -17,15 +25,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { EXCEPTIONS, InspectionError, evaluate } from '../../check-npm-audit.mjs';
+import { APPROVED, InspectionError, evaluate } from '../../check-npm-audit.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const read = rel => fs.readFileSync(path.join(root, rel), 'utf8');
 const fixturePath = name => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
 const CLEAN = JSON.parse(fs.readFileSync(fixturePath('npm-audit-bc-sec-remediate-01.json'), 'utf8'));
 const PICOMATCH = JSON.parse(fs.readFileSync(fixturePath('npm-audit-bc-sec-forge-22.json'), 'utf8'));
+const DEC01 = JSON.parse(fs.readFileSync(fixturePath('npm-audit-bc-sec-npm-dec01.json'), 'utf8'));
+const BEFORE = JSON.parse(fs.readFileSync(fixturePath('npm-audit-bc-sec-npm-dec01-before.json'), 'utf8'));
 const LOCK = JSON.parse(read('backend/functions/package-lock.json'));
 const clone = o => JSON.parse(JSON.stringify(o));
+const UNTIL = Date.parse(APPROVED.until);
+const BEFORE_EXPIRY = UNTIL - 86400000;
 
 /** Recount metadata after a mutation so only the intended change is under test. */
 function recount(a) {
@@ -37,18 +49,14 @@ function recount(a) {
 const advisory = (id, name, severity) => ({ source: 1, name, dependency: name, title: 't', url: `https://github.com/advisories/${id}`, severity, cwe: [], range: '*' });
 const finding = (name, severity, id) => ({ name, severity, isDirect: true, via: [advisory(id, name, severity)], effects: [], range: '*', nodes: [`node_modules/${name}`], fixAvailable: false });
 const withFinding = (name, severity, id) => { const a = clone(CLEAN); a.vulnerabilities[name] = finding(name, severity, id); return recount(a); };
-const violationsOf = (audit, lock = LOCK) => evaluate(audit, lock).violations;
+const violationsOf = (audit, lock = LOCK, now = BEFORE_EXPIRY) => evaluate(audit, lock, now).violations;
 
-describe('check-npm-audit: no exceptions remain', () => {
-  test('the exception list is empty and frozen', () => {
-    assert.deepEqual([...EXCEPTIONS], []);
-    assert.ok(Object.isFrozen(EXCEPTIONS));
-  });
-  test('the real audit of the remediated tree passes with zero findings', () => {
-    const r = evaluate(CLEAN, LOCK);
+describe('check-npm-audit: retired exceptions stay retired', () => {
+  test('a report with zero findings passes', () => {
+    const r = evaluate(CLEAN, LOCK, BEFORE_EXPIRY);
     assert.deepEqual(r.violations, []);
     assert.deepEqual(r.nonBlocking, []);
-    assert.match(r.summary, /total=0 \| exceptions=0/);
+    assert.match(r.summary, /total=0 \| excepted HIGH=0/);
   });
   test('negative control: the 2026-11-17 picomatch report (formerly excepted) now fails on all 10 HIGH findings', () => {
     const v = violationsOf(PICOMATCH);
@@ -58,7 +66,105 @@ describe('check-npm-audit: no exceptions remain', () => {
     }
   });
   test('the formerly approved advisory on a development-only package blocks', () => {
-    assert.match(violationsOf(withFinding('picomatch', 'high', 'GHSA-fc5q-39xc-vjpf')).join('\n'), /picomatch: HIGH finding \(via GHSA-fc5q-39xc-vjpf/);
+    assert.match(violationsOf(withFinding('picomatch', 'high', 'GHSA-fc5q-39xc-vjpf')).join('\n'), /picomatch: HIGH finding not explained by the BC-SEC-NPM-DEC01 advisories \(via GHSA-fc5q-39xc-vjpf/);
+  });
+});
+
+describe('check-npm-audit: BC-SEC-NPM-DEC01 pinned exception', () => {
+  const lockWith = edit => { const l = clone(LOCK); edit(l.packages); return l; };
+  const tarFinding = a => a.vulnerabilities.tar;
+  test('the policy is frozen and exact: 18 HIGH tar advisories, tar@7.5.24, firebase-tools, 2026-12-16', () => {
+    assert.ok(Object.isFrozen(APPROVED) && Object.isFrozen(APPROVED.ids) && Object.isFrozen(APPROVED.devRoots));
+    assert.equal(APPROVED.ids.length, 18);
+    assert.equal(new Set(APPROVED.ids).size, 18);
+    assert.equal(APPROVED.package, 'tar');
+    assert.equal(APPROVED.version, '7.5.24');
+    assert.equal(APPROVED.severity, 'high');
+    assert.equal(APPROVED.until, '2026-12-16T00:00:00Z');
+    assert.deepEqual([...APPROVED.devRoots], ['firebase-tools']);
+    assert.ok(!APPROVED.ids.includes('GHSA-ph3c-p786-j4rp'), 'the advisory fixed by 7.5.24 is not excepted');
+    assert.ok(!APPROVED.ids.includes('GHSA-p96f-8xj2-g85p'), 'the MODERATE advisory is non-blocking, not excepted');
+  });
+  test('POSITIVE: the real remediated audit passes before the expiry, excepting exactly the tar finding', () => {
+    const r = evaluate(DEC01, LOCK, BEFORE_EXPIRY);
+    assert.deepEqual(r.violations, []);
+    assert.deepEqual(r.excepted.map(e => e.name), ['tar']);
+    assert.deepEqual(r.excepted[0].nodes, ['node_modules/tar']);
+    const blocking = tarFinding(DEC01).via.filter(v => v.severity === 'high').map(v => v.url.split('/').pop()).sort();
+    assert.deepEqual(blocking, [...APPROVED.ids].sort(), 'the audit and the allowlist name the same 18 advisories');
+    assert.match(r.summary, /excepted HIGH=1 under BC-SEC-NPM-DEC01 \(tar@7\.5\.24, 18 advisories/);
+  });
+  test('NC expiry: at the expiry instant the gate fails', () => {
+    assert.match(violationsOf(DEC01, LOCK, UNTIL).join('\n'), /exception BC-SEC-NPM-DEC01 expired at 2026-12-16T00:00:00Z/);
+  });
+  test('NC expiry: one day after the expiry the gate fails and excepts nothing', () => {
+    const r = evaluate(DEC01, LOCK, UNTIL + 86400000);
+    assert.equal(r.violations.length, 1);
+    assert.deepEqual(r.excepted, []);
+    assert.match(r.summary, /EXPIRED/);
+  });
+  test('NC new advisory: an unlisted HIGH tar advisory blocks', () => {
+    const a = clone(DEC01);
+    tarFinding(a).via.push({ ...tarFinding(a).via[0], source: 9999999, url: 'https://github.com/advisories/GHSA-2222-3333-4444' });
+    assert.match(violationsOf(a).join('\n'), /tar: HIGH finding not explained by the BC-SEC-NPM-DEC01 advisories/);
+  });
+  test('NC unpatched tar: the advisory fixed in 7.5.24 (GHSA-ph3c-p786-j4rp) is not excepted', () => {
+    const a = clone(DEC01);
+    tarFinding(a).via.push({ ...tarFinding(a).via[0], source: 9999998, url: 'https://github.com/advisories/GHSA-ph3c-p786-j4rp' });
+    assert.match(violationsOf(a).join('\n'), /tar: HIGH finding not explained/);
+  });
+  test('NC critical: a listed advisory re-rated CRITICAL blocks (never excepted)', () => {
+    const a = clone(DEC01);
+    tarFinding(a).severity = 'critical';
+    tarFinding(a).via[0].severity = 'critical';
+    assert.match(violationsOf(recount(a)).join('\n'), /tar: CRITICAL finding \(never excepted\)/);
+  });
+  test('NC other package: a listed advisory id on a package other than tar blocks', () => {
+    const a = clone(DEC01);
+    a.vulnerabilities.ajv = { ...finding('ajv', 'high', APPROVED.ids[0]), isDirect: false };
+    assert.match(violationsOf(recount(a)).join('\n'), /ajv: HIGH finding not explained/);
+  });
+  test('NC production path: a production package carrying a listed tar advisory never qualifies', () => {
+    const a = clone(DEC01);
+    a.vulnerabilities['websocket-driver'] = { ...finding('websocket-driver', 'high', APPROVED.ids[0]), isDirect: false };
+    assert.match(violationsOf(recount(a)).join('\n'), /websocket-driver: HIGH finding not explained/);
+  });
+  test('NC unexpected tar version: tar@7.5.22 in the lockfile voids the exception', () => {
+    const l = lockWith(p => { p['node_modules/tar'].version = '7.5.22'; });
+    assert.match(violationsOf(DEC01, l).join('\n'), /node_modules\/tar is tar@7\.5\.22; the exception covers only tar@7\.5\.24/);
+  });
+  test('NC unexpected tar version: tar@8.0.2 in the lockfile voids the exception', () => {
+    const l = lockWith(p => { p['node_modules/tar'].version = '8.0.2'; });
+    assert.match(violationsOf(DEC01, l).join('\n'), /is tar@8\.0\.2; the exception covers only tar@7\.5\.24/);
+  });
+  test('NC production flag: a tar node that is not dev-only blocks', () => {
+    const l = lockWith(p => { delete p['node_modules/tar'].dev; });
+    assert.match(violationsOf(DEC01, l).join('\n'), /node_modules\/tar is not development-only/);
+  });
+  test('NC production path: tar reachable through a production dependency (firebase-admin) blocks', () => {
+    const l = lockWith(p => { p['node_modules/firebase-admin'].dependencies = { ...p['node_modules/firebase-admin'].dependencies, tar: '^7.5.21' }; });
+    assert.match(violationsOf(DEC01, l).join('\n'), /node_modules\/tar is reachable through [^(]*firebase-admin[^(]*\(only firebase-tools is approved\)/);
+  });
+  test('NC production path: tar as a direct root dependency blocks', () => {
+    const l = lockWith(p => { p[''].dependencies = { ...p[''].dependencies, tar: '7.5.24' }; });
+    assert.match(violationsOf(DEC01, l).join('\n'), /reachable through tar/);
+  });
+  test('NC dev root moved: firebase-tools as a production dependency fails closed', () => {
+    const l = lockWith(p => { p[''].dependencies = { ...p[''].dependencies, 'firebase-tools': '15.34.1' }; });
+    assert.throws(() => evaluate(DEC01, l, BEFORE_EXPIRY), /approved development root firebase-tools is also a production dependency/);
+  });
+  test('NC dev root missing: firebase-tools not a root devDependency fails closed', () => {
+    const l = lockWith(p => { delete p[''].devDependencies['firebase-tools']; });
+    assert.throws(() => evaluate(DEC01, l, BEFORE_EXPIRY), /approved development root firebase-tools is not a root devDependency/);
+  });
+  test('NEGATIVE: the real develop audit (before remediation) fails on all four findings', () => {
+    const v = violationsOf(BEFORE);
+    assert.equal(v.length, 4, v.join('\n'));
+    for (const re of [/cross-spawn: CRITICAL/, /websocket-driver: CRITICAL/, /ws: HIGH finding not explained/, /tar: HIGH finding not explained/]) assert.match(v.join('\n'), re);
+  });
+  test('boundary: the MODERATE tar advisory (GHSA-p96f-8xj2-g85p) is non-blocking and not on the allowlist', () => {
+    const via = tarFinding(DEC01).via.filter(v => v.severity === 'moderate').map(v => v.url.split('/').pop());
+    assert.deepEqual(via, ['GHSA-p96f-8xj2-g85p']);
   });
 });
 
@@ -104,6 +210,11 @@ describe('check-npm-audit: command line', () => {
   const run = (args, env) => spawnSync(process.execPath, [path.join(root, 'scripts/check-npm-audit.mjs'), ...args], { encoding: 'utf8', env: env || process.env });
   test('the remediated audit passes (exit 0)', () => { const r = run([fixturePath('npm-audit-bc-sec-remediate-01.json'), lock]); assert.equal(r.status, 0, r.stdout + r.stderr); });
   test('the picomatch report fails (exit 1)', () => { const r = run([fixturePath('npm-audit-bc-sec-forge-22.json'), lock]); assert.equal(r.status, 1, r.stdout + r.stderr); });
+  test('the BC-SEC-NPM-DEC01 report passes before the expiry and fails after it (real clock)', () => {
+    const r = run([fixturePath('npm-audit-bc-sec-npm-dec01.json'), lock]);
+    assert.equal(r.status, Date.now() < UNTIL ? 0 : 1, r.stdout + r.stderr);
+  });
+  test('the develop (before) report fails (exit 1)', () => { const r = run([fixturePath('npm-audit-bc-sec-npm-dec01-before.json'), lock]); assert.equal(r.status, 1, r.stdout + r.stderr); });
   test('an empty report exits 2', () => {
     const f = path.join(tmp, 'empty.json'); fs.writeFileSync(f, '');
     assert.equal(run([f, lock]).status, 2);
@@ -121,10 +232,10 @@ describe('check-npm-audit: command line', () => {
   });
 });
 
-// ---- Part 2: scripts/check-osv-exceptions.mjs (unmodified) on a temporary repository copy ----
+// ---- Part 2: scripts/check-osv-exceptions.mjs on a temporary repository copy ----
 const TOML = 'backend/functions/osv-scanner.toml', WF = '.github/workflows/forge-wp00.yml', LOCKF = 'backend/functions/package-lock.json';
-const OSV_FILES = ['scripts/check-osv-exceptions.mjs', WF, LOCKF];
-const EVAL_STEP = 'Evaluate npm audit (HIGH/CRITICAL block, no exceptions)';
+const OSV_FILES = ['scripts/check-osv-exceptions.mjs', WF, LOCKF, TOML];
+const EVAL_STEP = 'Evaluate npm audit (BC-SEC-NPM-DEC01 pinned exception)';
 const EVAL_STEP_RE = EVAL_STEP.replace(/[()/]/g, m => '\\' + m);
 
 /** Copy the inspected files; `add` creates extra files (path -> text); `mutate` edits copied ones. */
@@ -148,13 +259,16 @@ function osvCheck({ mutate = {}, add = {} } = {}) {
 const entry = (id, until, reason) => `[[IgnoredVulns]]\nid = "${id}"\nignoreUntil = ${until}\nreason = "${reason}"\n`;
 const FUTURE = '2026-11-30T23:59:59Z';
 
-describe('check-osv-exceptions: no exception file and an empty allowlist', () => {
-  test('the repository has no scanner configuration file', () => assert.equal(fs.existsSync(path.join(root, TOML)), false));
-  test('the repository as committed passes with no exceptions', () => {
+describe('check-osv-exceptions: exactly the BC-SEC-NPM-DEC01 tar exception', () => {
+  test('the scanner configuration lists exactly the 18 npm-gate ids plus the MODERATE tar advisory', () => {
+    const ids = [...read(TOML).matchAll(/^id = "([^"]+)"$/gm)].map(m => m[1]).sort();
+    assert.deepEqual(ids, [...APPROVED.ids, 'GHSA-p96f-8xj2-g85p'].sort());
+    assert.equal([...read(TOML).matchAll(/^ignoreUntil = 2026-12-16T00:00:00Z$/gm)].length, 19);
+  });
+  test('POSITIVE: the repository as committed passes with 19 scoped exceptions (before the expiry)', () => {
     const r = osvCheck();
-    assert.equal(r.status, 0, r.out);
-    assert.match(r.out, /no exception file; no advisories are excepted/);
-    assert.match(r.out, /0 exception\(s\)/);
+    assert.equal(r.status, Date.now() < UNTIL ? 0 : 1, r.out);
+    if (Date.now() < UNTIL) assert.match(r.out, /19 exception\(s\)/);
   });
   const negatives = {
     're-adding the retired glob exception': [{ add: { [TOML]: entry('GHSA-3g3m-2fjr-6pw4', FUTURE, 'WP03-S2 PILOT: glob@10.5.0 via rimraf and firebase-tools dev tree') } }, /GHSA-3g3m-2fjr-6pw4 is not on the approved allowlist/],
@@ -173,6 +287,16 @@ describe('check-osv-exceptions: no exception file and an empty allowlist', () =>
     'the evaluation step allowed to fail': [{ mutate: { [WF]: t => t.replace(new RegExp(`(      - name: ${EVAL_STEP_RE}\\r?\\n)`), '$1        continue-on-error: true\n') } }, /has unexpected keys: continue-on-error/],
     'the evaluation command changed': [{ mutate: { [WF]: t => t.replace('node ../../scripts/check-npm-audit.mjs "$RUNNER_TEMP/npm-audit.json" package-lock.json', 'node ../../scripts/check-npm-audit.mjs "$RUNNER_TEMP/npm-audit.json" package-lock.json || true') } }, /command changed/],
     'the old exception step name restored': [{ mutate: { [WF]: t => t.replace(EVAL_STEP, 'Evaluate npm audit (BC-SEC-FORGE-22 pinned exception)') } }, new RegExp(`step "${EVAL_STEP_RE}" missing from backend`)],
+    'the no-exception step name restored': [{ mutate: { [WF]: t => t.replace(EVAL_STEP, 'Evaluate npm audit (HIGH/CRITICAL block, no exceptions)') } }, new RegExp(`step "${EVAL_STEP_RE}" missing from backend`)],
+    'DEC01: an expiry later than the 2026-12-16 ceiling': [{ mutate: { [TOML]: t => t.replace('ignoreUntil = 2026-12-16T00:00:00Z', 'ignoreUntil = 2026-12-17T00:00:00Z') } }, /later than the approved ceiling 2026-12-16T00:00:00Z/],
+    'DEC01: an already expired entry': [{ mutate: { [TOML]: t => t.replace('ignoreUntil = 2026-12-16T00:00:00Z', 'ignoreUntil = 2026-12-01T00:00:00Z') } }, /exception expired at 2026-12-01T00:00:00Z/],
+    'DEC01: an entry without an expiry': [{ mutate: { [TOML]: t => t.replace(/ignoreUntil = 2026-12-16T00:00:00Z\r?\n/, '') } }, /missing required key ignoreUntil \(no permanent exceptions\)/],
+    'DEC01: a reason that does not cite the decision': [{ mutate: { [TOML]: t => t.replace('reason = "BC-SEC-NPM-DEC01: tar', 'reason = "BC-SEC-NPM-DEC99: tar') } }, /must cite BC-SEC-NPM-DEC01/],
+    'DEC01: an unlisted tar advisory (fixed in 7.5.24) added': [{ mutate: { [TOML]: t => t + entry('GHSA-ph3c-p786-j4rp', '2026-12-15T00:00:00Z', 'BC-SEC-NPM-DEC01: tar 7.5.24, dev-only via firebase-tools; no fixed release') } }, /GHSA-ph3c-p786-j4rp is not on the approved allowlist/],
+    'DEC01: an extra key in an entry': [{ mutate: { [TOML]: t => t.replace('ignoreUntil = 2026-12-16T00:00:00Z', 'ignoreUntil = 2026-12-16T00:00:00Z\nseverity = "low"') } }, /unsupported content/],
+    'DEC01: a duplicated entry': [{ mutate: { [TOML]: t => t + entry(APPROVED.ids[0], '2026-12-15T00:00:00Z', 'BC-SEC-NPM-DEC01: tar 7.5.24 duplicated entry for the negative control') } }, /duplicate id GHSA-25mm-r35j-6hgm/],
+    'DEC01: a different tar version in the lockfile': [{ mutate: { [LOCKF]: t => t.replace('"version": "7.5.24",\n      "resolved": "https://registry.npmjs.org/tar/-/tar-7.5.24.tgz"'.replace(/\n/g, t.includes('\r\n') ? '\r\n' : '\n'), '"version": "7.5.22",\n      "resolved": "https://registry.npmjs.org/tar/-/tar-7.5.24.tgz"'.replace(/\n/g, t.includes('\r\n') ? '\r\n' : '\n')) } }, /is tar@7\.5\.22; the exception covers only tar@7\.5\.24/],
+    'DEC01: tar no longer development-only in the lockfile': [{ mutate: { [LOCKF]: t => t.replace(/("resolved": "https:\/\/registry\.npmjs\.org\/tar\/-\/tar-7\.5\.24\.tgz",\r?\n\s+"integrity": "[^"]+",\r?\n\s+)"dev": true,/, '$1"devx": true,') } }, /node_modules\/tar in backend\/functions\/package-lock\.json is not development-only/],
     'the backend job allowed to fail': [{ mutate: { [WF]: t => t.replace(/(  backend:\r?\n    name: Backend typecheck, tests, npm audit\r?\n)/, '$1    continue-on-error: true\n') } }, /backend must not be continue-on-error/],
     'path-verdict no longer waiting for backend': [{ mutate: { [WF]: t => t.replace('needs: [classify, android, repeat-build, backend, backend-emulator]', 'needs: [classify, android, repeat-build, backend-emulator]') } }, /path-verdict must still need backend/],
     'the FORGE gate tolerating failures': [{ mutate: { [WF]: t => t.replace(/              exit 1(\r?\n            fi\r?\n          done\r?\n          echo "FORGE gate passed")/, '              exit 0$1') } }, /forge-gate job body changed/],
