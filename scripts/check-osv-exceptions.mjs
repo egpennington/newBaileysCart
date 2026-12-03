@@ -11,8 +11,10 @@
 //      RFC 3339 UTC date-time (Z, no offsets), a real calendar instant, in the future, and no later
 //      than the approved ceiling; reason is a meaningful plain string that cites the decision that
 //      approved that id. A scoped id is valid only while its scope holds.
-//      BC-SEC-REMEDIATE-01: the allowlist is EMPTY. Every former exception was remediated or its
-//      advisory withdrawn, and the file was deleted, so any scanner configuration file now fails.
+//      BC-SEC-REMEDIATE-01 emptied the allowlist. BC-SEC-NPM-DEC01 (PL Track 3 authorization,
+//      2026-12-02; owner: the Project Lead) adds exactly 19 tar advisories (18 HIGH + 1 MODERATE,
+//      because osv-scanner fails on every severity), scoped to backend/functions/package-lock.json:
+//      every installed tar must be development-only AND exactly tar@7.5.24, or the check fails.
 //   3. The FORGE workflow still runs this check, unconditionally, immediately before the unchanged
 //      scan command; no osv-scanner invocation in any workflow uses a configuration flag; the
 //      dependency-audit job is still required by the FORGE gate, and the gate's evaluation logic is
@@ -28,17 +30,41 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // ---- Approved policy. Changing any value requires a new PL decision. ----
-// Allowlist: id -> { token: the decision its reason must cite, scope?: { lockfile, package } }.
-// EMPTY since BC-SEC-REMEDIATE-01. Retired entries, all remediated or withdrawn before expiry:
+// Allowlist: id -> { token: the decision its reason must cite, scope?: { lockfile, package, version } }.
+// BC-SEC-NPM-DEC01: tar 7.x advisories with no fixed 7.x release (fixed in tar >= 8.0.0; tar 8 breaks
+// node-gyp 13.1.0, GEP Track 1). Mirrors APPROVED in scripts/check-npm-audit.mjs (which lists only the
+// 18 HIGH ids; the MODERATE GHSA-p96f-8xj2-g85p is non-blocking there).
+// Retired entries, all remediated or withdrawn before expiry:
 //   GHSA-3g3m-2fjr-6pw4 (glob) and GHSA-g3hv-75wg-m249 (minimatch), WP03-S2-SEC-DISP: remediated by
 //     @google-cloud/firestore 9.4.1 (lockfile) and the PL-approved npm override glob 14.0.6.
 //   GHSA-fc5q-39xc-vjpf (picomatch), BC-SEC-FORGE-22: advisory withdrawn by GitHub 2026-11-18.
-const POLICY = new Map([]);
-// Ceiling of the retired exceptions; with an empty allowlist no entry can reach this check unflagged.
-const MAX_UNTIL = '2026-12-01T00:00:00Z';
+const TAR_SCOPE = Object.freeze({ token: 'BC-SEC-NPM-DEC01', scope: Object.freeze({ lockfile: 'backend/functions/package-lock.json', package: 'tar', version: '7.5.24' }) });
+const POLICY = new Map([
+  ['GHSA-25mm-r35j-6hgm', TAR_SCOPE],
+  ['GHSA-3wwj-8j6r-q339', TAR_SCOPE],
+  ['GHSA-4pf9-5fpx-xmr6', TAR_SCOPE],
+  ['GHSA-6wwr-g865-f46r', TAR_SCOPE],
+  ['GHSA-72fp-85cc-g945', TAR_SCOPE],
+  ['GHSA-7c32-79xj-j3jp', TAR_SCOPE],
+  ['GHSA-98v3-7xjr-fg83', TAR_SCOPE],
+  ['GHSA-9hmx-4f52-v64x', TAR_SCOPE],
+  ['GHSA-ffhw-4r4q-5cwv', TAR_SCOPE],
+  ['GHSA-gvrf-jx37-rjv5', TAR_SCOPE],
+  ['GHSA-hqgx-p3r3-2cfg', TAR_SCOPE],
+  ['GHSA-jmj2-9c5q-vw73', TAR_SCOPE],
+  ['GHSA-mhqm-9wj8-w7r4', TAR_SCOPE],
+  ['GHSA-mpg7-vg3p-wc3m', TAR_SCOPE],
+  ['GHSA-qv2w-fc3h-pm27', TAR_SCOPE],
+  ['GHSA-rgjp-p5j7-w36x', TAR_SCOPE],
+  ['GHSA-wpwg-r92p-fjjh', TAR_SCOPE],
+  ['GHSA-xm6h-2993-3ch9', TAR_SCOPE],
+  ['GHSA-p96f-8xj2-g85p', TAR_SCOPE],
+]);
+// Ceiling (BC-SEC-NPM-DEC01): no entry may be ignored at or after this instant.
+const MAX_UNTIL = '2026-12-16T00:00:00Z';
 // The backend npm audit gate (full tree, evaluated by scripts/check-npm-audit.mjs; no exceptions).
 const NPM_AUDIT_STEP = { name: 'npm audit (full tree, JSON evidence)', run: 'npm audit --json > "$RUNNER_TEMP/npm-audit.json" || true' };
-const NPM_EVAL_STEP = { name: 'Evaluate npm audit (HIGH/CRITICAL block, no exceptions)', run: 'node ../../scripts/check-npm-audit.mjs "$RUNNER_TEMP/npm-audit.json" package-lock.json' };
+const NPM_EVAL_STEP = { name: 'Evaluate npm audit (BC-SEC-NPM-DEC01 pinned exception)', run: 'node ../../scripts/check-npm-audit.mjs "$RUNNER_TEMP/npm-audit.json" package-lock.json' };
 const BACKEND_JOB_IF = "needs.classify.outputs.path == 'FULL'";
 const FORBIDDEN_AUDIT_FLAGS = /npm\s+audit\b.*(--omit\b|--production\b|--only\b|--audit-level\b|--dry-run\b|--registry\b)/;
 const REASON_MIN_LENGTH = 40;
@@ -269,6 +295,7 @@ function checkScopes(root, active) {
     const hits = Object.keys(pkgs).filter(k => k === 'node_modules/' + scope.package || k.endsWith('/node_modules/' + scope.package));
     if (hits.length === 0) violate(`${e.id}: no ${scope.package} remains in ${scope.lockfile}; remove the exception`);
     for (const k of hits) if (pkgs[k].dev !== true) violate(`${e.id}: ${k} in ${scope.lockfile} is not development-only; the exception does not cover it`);
+    if (scope.version) for (const k of hits) if (pkgs[k].version !== scope.version) violate(`${e.id}: ${k} in ${scope.lockfile} is ${scope.package}@${pkgs[k].version}; the exception covers only ${scope.package}@${scope.version}`);
   }
 }
 

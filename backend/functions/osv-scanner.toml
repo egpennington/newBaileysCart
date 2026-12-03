@@ -1,0 +1,99 @@
+# BC-SEC-NPM-DEC01 (PL Track 3 authorization, 2026-12-02; owner: the Project Lead).
+# tar@7.5.24 in the firebase-tools development tree only (firebase-tools; firebase-tools > superstatic > re2 > node-gyp).
+# No fixed tar 7.x release exists; tar 8 breaks node-gyp 13.1.0 (GEP Track 1). Every entry expires 2026-12-16T00:00:00Z.
+# Policy: scripts/check-osv-exceptions.mjs (allowlist, ceiling, reason token, dev-only and version scope).
+
+[[IgnoredVulns]]
+id = "GHSA-25mm-r35j-6hgm"
+ignoreUntil = 2026-12-16T00:00:00Z
+reason = "BC-SEC-NPM-DEC01: tar 7.5.24 HIGH, dev-only via firebase-tools; no fixed 7.x release; tar 8 breaks node-gyp. Owner: PL."
+
+[[IgnoredVulns]]
+id = "GHSA-3wwj-8j6r-q339"
+ignoreUntil = 2026-12-16T00:00:00Z
+reason = "BC-SEC-NPM-DEC01: tar 7.5.24 HIGH, dev-only via firebase-tools; no fixed 7.x release; tar 8 breaks node-gyp. Owner: PL."
+
+[[IgnoredVulns]]
+id = "GHSA-4pf9-5fpx-xmr6"
+ignoreUntil = 2026-12-16T00:00:00Z
+reason = "BC-SEC-NPM-DEC01: tar 7.5.24 HIGH, dev-only via firebase-tools; no fixed 7.x release; tar 8 breaks node-gyp. Owner: PL."
+
+[[IgnoredVulns]]
+id = "GHSA-6wwr-g865-f46r"
+ignoreUntil = 2026-12-16T00:00:00Z
+reason = "BC-SEC-NPM-DEC01: tar 7.5.24 HIGH, dev-only via firebase-tools; no fixed 7.x release; tar 8 breaks node-gyp. Owner: PL."
+
+[[IgnoredVulns]]
+id = "GHSA-72fp-85cc-g945"
+ignoreUntil = 2026-12-16T00:00:00Z
+reason = "BC-SEC-NPM-DEC01: tar 7.5.24 HIGH, dev-only via firebase-tools; no fixed 7.x release; tar 8 breaks node-gyp. Owner: PL."
+
+[[IgnoredVulns]]
+id = "GHSA-7c32-79xj-j3jp"
+ignoreUntil = 2026-12-16T00:00:00Z
+reason = "BC-SEC-NPM-DEC01: tar 7.5.24 HIGH, dev-only via firebase-tools; no fixed 7.x release; tar 8 breaks node-gyp. Owner: PL."
+
+[[IgnoredVulns]]
+id = "GHSA-98v3-7xjr-fg83"
+ignoreUntil = 2026-12-16T00:00:00Z
+reason = "BC-SEC-NPM-DEC01: tar 7.5.24 HIGH, dev-only via firebase-tools; no fixed 7.x release; tar 8 breaks node-gyp. Owner: PL."
+
+[[IgnoredVulns]]
+id = "GHSA-9hmx-4f52-v64x"
+ignoreUntil = 2026-12-16T00:00:00Z
+reason = "BC-SEC-NPM-DEC01: tar 7.5.24 HIGH, dev-only via firebase-tools; no fixed 7.x release; tar 8 breaks node-gyp. Owner: PL."
+
+[[IgnoredVulns]]
+id = "GHSA-ffhw-4r4q-5cwv"
+ignoreUntil = 2026-12-16T00:00:00Z
+reason = "BC-SEC-NPM-DEC01: tar 7.5.24 HIGH, dev-only via firebase-tools; no fixed 7.x release; tar 8 breaks node-gyp. Owner: PL."
+
+[[IgnoredVulns]]
+id = "GHSA-gvrf-jx37-rjv5"
+ignoreUntil = 2026-12-16T00:00:00Z
+reason = "BC-SEC-NPM-DEC01: tar 7.5.24 HIGH, dev-only via firebase-tools; no fixed 7.x release; tar 8 breaks node-gyp. Owner: PL."
+
+[[IgnoredVulns]]
+id = "GHSA-hqgx-p3r3-2cfg"
+ignoreUntil = 2026-12-16T00:00:00Z
+reason = "BC-SEC-NPM-DEC01: tar 7.5.24 HIGH, dev-only via firebase-tools; no fixed 7.x release; tar 8 breaks node-gyp. Owner: PL."
+
+[[IgnoredVulns]]
+id = "GHSA-jmj2-9c5q-vw73"
+ignoreUntil = 2026-12-16T00:00:00Z
+reason = "BC-SEC-NPM-DEC01: tar 7.5.24 HIGH, dev-only via firebase-tools; no fixed 7.x release; tar 8 breaks node-gyp. Owner: PL."
+
+[[IgnoredVulns]]
+id = "GHSA-mhqm-9wj8-w7r4"
+ignoreUntil = 2026-12-16T00:00:00Z
+reason = "BC-SEC-NPM-DEC01: tar 7.5.24 HIGH, dev-only via firebase-tools; no fixed 7.x release; tar 8 breaks node-gyp. Owner: PL."
+
+[[IgnoredVulns]]
+id = "GHSA-mpg7-vg3p-wc3m"
+ignoreUntil = 2026-12-16T00:00:00Z
+reason = "BC-SEC-NPM-DEC01: tar 7.5.24 HIGH, dev-only via firebase-tools; no fixed 7.x release; tar 8 breaks node-gyp. Owner: PL."
+
+[[IgnoredVulns]]
+id = "GHSA-qv2w-fc3h-pm27"
+ignoreUntil = 2026-12-16T00:00:00Z
+reason = "BC-SEC-NPM-DEC01: tar 7.5.24 HIGH, dev-only via firebase-tools; no fixed 7.x release; tar 8 breaks node-gyp. Owner: PL."
+
+[[IgnoredVulns]]
+id = "GHSA-rgjp-p5j7-w36x"
+ignoreUntil = 2026-12-16T00:00:00Z
+reason = "BC-SEC-NPM-DEC01: tar 7.5.24 HIGH, dev-only via firebase-tools; no fixed 7.x release; tar 8 breaks node-gyp. Owner: PL."
+
+[[IgnoredVulns]]
+id = "GHSA-wpwg-r92p-fjjh"
+ignoreUntil = 2026-12-16T00:00:00Z
+reason = "BC-SEC-NPM-DEC01: tar 7.5.24 HIGH, dev-only via firebase-tools; no fixed 7.x release; tar 8 breaks node-gyp. Owner: PL."
+
+[[IgnoredVulns]]
+id = "GHSA-xm6h-2993-3ch9"
+ignoreUntil = 2026-12-16T00:00:00Z
+reason = "BC-SEC-NPM-DEC01: tar 7.5.24 HIGH, dev-only via firebase-tools; no fixed 7.x release; tar 8 breaks node-gyp. Owner: PL."
+
+[[IgnoredVulns]]
+id = "GHSA-p96f-8xj2-g85p"
+ignoreUntil = 2026-12-16T00:00:00Z
+reason = "BC-SEC-NPM-DEC01: tar 7.5.24 MODERATE, dev-only via firebase-tools; no fixed 7.x release; tar 8 breaks node-gyp. Owner: PL."
