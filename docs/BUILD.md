@@ -104,11 +104,36 @@ npm audit --json > npm-audit.json || true
 node ../../scripts/check-npm-audit.mjs npm-audit.json package-lock.json
 ```
 
-The gate fails on every HIGH or CRITICAL finding. No advisory is excepted. A missing or malformed report also fails. `scripts/check-osv-exceptions.mjs` pins these workflow steps.
+The gate fails on every HIGH or CRITICAL finding, except the one pinned exception below. A missing or malformed report also fails. `scripts/check-osv-exceptions.mjs` pins these workflow steps.
 
-### Security exceptions: none
+### Security exception: BC-SEC-NPM-DEC01 (expires 2026-12-16)
 
-There are no osv-scanner or npm audit exceptions. `backend/functions/osv-scanner.toml` does not exist, and `scripts/check-osv-exceptions.mjs` has an empty allowlist, so any scanner configuration file fails FORGE. Adding an exception needs a new PL decision.
+One time-boxed, advisory-scoped exception is active. It was authorized by the PL on 2026-12-02 (Track 3), and the PL is its owner.
+
+| Item | Value |
+|---|---|
+| Package | `tar` **exactly 7.5.24**, in `backend/functions/package-lock.json` |
+| Scope | development only: `firebase-tools` → `tar`, and `firebase-tools` → `superstatic` → `re2` → `node-gyp` → `tar`. No production path |
+| npm audit gate | the 18 HIGH advisories listed in `APPROVED.ids` in `scripts/check-npm-audit.mjs` (the MODERATE GHSA-p96f-8xj2-g85p is non-blocking there) |
+| osv-scanner | 19 entries in `backend/functions/osv-scanner.toml`: the 18 HIGH IDs plus GHSA-p96f-8xj2-g85p |
+| Expiry | `2026-12-16T00:00:00Z`, enforced three ways: the npm gate fails at or after it, the osv policy step rejects an expired or later `ignoreUntil` (ceiling `MAX_UNTIL`), and osv-scanner stops ignoring the entries |
+
+**Why the exception is needed:**
+- No fixed `tar` 7.x release exists for these advisories; they are fixed only in `tar` 8.0.0 or later, one in 8.0.2 or later.
+- `firebase-tools` (through 15.37.0) and `node-gyp` 13.1.0 require `tar` `^7`.
+- Forcing `tar` 8.0.2 with an override breaks `node-gyp install` (`extract needs input or file`). This was GEP Track 1, which the PL rejected.
+
+**What still fails the gate:**
+- any other advisory, any CRITICAL finding, or a listed advisory re-rated CRITICAL;
+- `tar` at any other version;
+- a `tar` node that is not development-only, or one reachable outside `firebase-tools`;
+- `firebase-tools` moving to production dependencies;
+- expiry;
+- any scanner configuration change outside the policy.
+
+The tests in `scripts/forge/tests/security-exceptions.test.mjs` cover each case.
+
+**Removal:** remove the exception, returning the allowlists to empty, as soon as `firebase-tools` and `node-gyp` accept `tar` 8.0.2 or later, or at expiry. Renewing it needs a new PL decision.
 
 BC-SEC-REMEDIATE-01 retired the three exceptions that were due to expire at `2026-12-01T00:00:00Z`:
 
