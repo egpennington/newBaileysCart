@@ -11,8 +11,9 @@ import androidx.compose.ui.res.stringResource
 import com.penningtonlabs.baileyscart.core.model.BuildContract
 
 /**
- * App host. Content comes from the build-type AppEntry: debug shows the BC-UI-S1 LOCAL DEMO,
- * and release shows the WP-00 placeholder.
+ * App host for the build-type AppEntry. BC-PLAY-READY-01 R1b (PL decision B2): declared only in the
+ * DEBUG manifest, as the BC-UI-S1 LOCAL DEMO launcher; the family app (FamilySyncActivity) is the
+ * launcher of every build, so a release build never starts this activity.
  */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

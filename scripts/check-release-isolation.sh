@@ -28,13 +28,14 @@
 #       READ_GSERVICES, and the package's own DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION);
 #     - android:debuggable=true, android:allowBackup not false, usesCleartextTraffic=true, no
 #       networkSecurityConfig, the Firebase default-app auto-initializer (FirebaseInitProvider), or
-#       (R1a) the family activity, which only the debug manifest declares until R1b;
+#       (R1b, PL decision B2) a launcher other than exactly one, the family activity
+#       (family.FamilySyncActivity), or the LOCAL DEMO host (.MainActivity) declared at all;
 #   network security config: any cleartextTrafficPermitted="true", or any domain-config;
 #   resources: google-services values (google_app_id, gcm_defaultSenderId, google_api_key,
 #     project_id, default_web_client_id, firebase_database_url);
 #   bytes in any APK entry (UTF-8, and UTF-16LE by deleting NUL bytes): the emulator host, the demo
 #     project ID, the emulator placeholder API key, the debug banner, the debug trace tags, and the
-#     LOCAL DEMO identity, alias prefix and store name;
+#     LOCAL DEMO identity, alias prefix and store name, and (R1b, B1) the emulator invite-link host;
 #   sources: app/src/main, app/src/release, core/storage/src/main or core/storage/src/release
 #     name the emulator host or demo project, call useEmulator, refer to the LOCAL DEMO or the App
 #     Check debug provider, or declare FakeVerifiedSession or TxnHook;
@@ -51,6 +52,7 @@ REPO=$(cd "$(dirname "$0")/.." && pwd)
 FORBIDDEN_STRINGS=(
   "10.0.2.2" "demo-newbaileyscart" "demo-emulator-only" "EMULATOR ONLY" "BCFS-TRACE"   # emulator environment
   "demo-local-list-e11a" "bcdemo_" "bc-local-demo-store" "BCLP3-TRACE"                  # LOCAL DEMO (E-11a, LP-3a)
+  "baileyscart.invalid"                                                                  # R1b: emulator invite-link host
 )
 FORBIDDEN_CLASSES='^L(com/penningtonlabs/baileyscart/demo/|com/penningtonlabs/baileyscart/core/storage/(FakeVerifiedSession|TxnHook)[;$]|com/penningtonlabs/baileyscart/family/EmulatorEnvironment[;$]|com/google/firebase/(iid|installations|analytics|crashlytics|messaging|functions|remoteconfig|perf|inappmessaging|dynamiclinks|appcheck/debug)/|com/google/android/gms/measurement/|org/junit/|androidx/test/)'
 REQUIRED_CLASSES=(
@@ -125,7 +127,11 @@ grep -qE ':allowBackup\([^)]*\)=false' "$m" || manifest_errors=$((manifest_error
 grep -qE ':usesCleartextTraffic\([^)]*\)=(true|0xffffffff)' "$m" && manifest_errors=$((manifest_errors + 1))
 grep -qE ':networkSecurityConfig\(' "$m" || manifest_errors=$((manifest_errors + 1))
 grep -qF 'com.google.firebase.provider.FirebaseInitProvider' "$m" && manifest_errors=$((manifest_errors + 1))
-grep -qF '.family.FamilySyncActivity' "$m" && manifest_errors=$((manifest_errors + 1))                         # R1a: debug-only launcher
+# R1b (B2): exactly one launcher, and it is the family app; the LOCAL DEMO host is not declared.
+launchers=$(grep -c "^launchable-activity: name=" "$OUT/aapt2-badging.txt" || true)
+[ "$launchers" = "1" ] || manifest_errors=$((manifest_errors + 1))
+grep -qF "launchable-activity: name='com.penningtonlabs.baileyscart.family.FamilySyncActivity'" "$OUT/aapt2-badging.txt" || manifest_errors=$((manifest_errors + 1))
+grep -qF 'com.penningtonlabs.baileyscart.MainActivity' "$m" && manifest_errors=$((manifest_errors + 1))
 echo "package=$package manifest_errors=$manifest_errors" > "$OUT/manifest-check.txt"
 
 # ---- network security config (resolved through the resource table: release paths are shortened) ---
