@@ -27,8 +27,30 @@ sealed interface CallResult<out T> {
     data object Unreachable : CallResult<Nothing>
 }
 
-/** One family the caller is an ACTIVE member of, as `account.getSession` reports it. */
-data class SessionFamily(val familyId: String, val role: String, val accessMode: String)
+/**
+ * One family the caller is an ACTIVE member of, as `account.getSession` reports it. [displayName] is
+ * the family's name; [trialEndsAtMillis] is reported to the owner only (API v0.4 session rules).
+ */
+data class SessionFamily(
+    val familyId: String,
+    val role: String,
+    val accessMode: String,
+    val displayName: String? = null,
+    val trialEndsAtMillis: Long? = null,
+)
+
+/**
+ * BC-PLAY-READY-01 R1b: what this device last confirmed about write access to one family. The
+ * server is authoritative (items.* refuse READ_ONLY); this copy lets the app refuse edits while
+ * offline. [writableUntilMillis] is the trial end, known to the owner only.
+ */
+data class AccessState(val readOnly: Boolean, val writableUntilMillis: Long?) {
+    fun writableAt(nowMillis: Long): Boolean = !readOnly && (writableUntilMillis == null || nowMillis < writableUntilMillis)
+
+    companion object {
+        val UNKNOWN = AccessState(readOnly = false, writableUntilMillis = null)
+    }
+}
 
 data class FamilyRef(val familyId: String, val familyEpoch: Long)
 

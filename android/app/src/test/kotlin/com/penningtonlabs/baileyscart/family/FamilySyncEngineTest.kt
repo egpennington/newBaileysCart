@@ -151,9 +151,13 @@ class FamilySyncEngineTest {
     private val scheduler = ManualScheduler()
     private val screens = ArrayList<EngineScreen>()
 
-    private fun engine(epochHint: Long? = 1) = FamilySyncEngine(
+    private var now = 1_000L
+    private val accessReports = ArrayList<AccessState>()
+
+    private fun engine(epochHint: Long? = 1, access: AccessState = AccessState.UNKNOWN) = FamilySyncEngine(
         uid = uid, familyId = fid, epochHint = epochHint, stores = stores, backend = backend, hub = hub,
-        serial = { it.run() }, scheduler = scheduler, clock = { 1_000L }, publish = { screens += it },
+        serial = { it.run() }, scheduler = scheduler, clock = { now }, publish = { screens += it },
+        initialAccess = access, onAccess = { accessReports += it },
     ).also { it.start() }
 
     private fun name(raw: String): ItemName = (ItemName.validate(raw) as NameValidation.Valid).name
@@ -442,5 +446,88 @@ class FamilySyncEngineTest {
         verified = true
         assertTrue(gate.open(uid, fid) is StoreOpen.Opened)
         assertEquals(listOf("purge", "open"), stores.events)
+    }
+
+    // ---- BC-PLAY-READY-01 R1b: read-only (trial ended) -----------------------------------------
+
+    private fun stored(): Int = stores.outbox?.operations?.size ?: 0
+
+    @Test
+    fun aReadOnlyFamilyAcceptsNoNewEditAndSendsNothing() {
+        val milk = ItemId.random()
+        val e = engine()
+        e.onVisible()
+        backend.answerSession(CallResult.Ok(listOf(SessionFamily(fid, "MEMBER", "READ_ONLY"))))
+        hub.listener!!(ListEvent.Items(listOf(item(milk, "Milk", 1)), fromCache = false))
+        e.add(name("Bread"))
+        e.setChecked(milk, true)
+        e.delete(milk)
+        assertEquals("nothing may be queued while read-only", 0, stored())
+        assertEquals(0, backend.sends.size)
+        assertTrue(view().readOnly)
+        assertEquals(listOf(AccessState(readOnly = true, writableUntilMillis = null)), accessReports)
+    }
+
+    @Test
+    fun aReadOnlyStateRememberedOnThisDeviceRefusesEditsWhileOffline() {
+        val e = engine(access = AccessState(readOnly = true, writableUntilMillis = null))
+        e.onVisible()
+        backend.answerSession(CallResult.Unreachable) // offline: no server decision
+        e.add(name("Bread"))
+        assertEquals(0, stored())
+        assertTrue(view().readOnly)
+    }
+
+    @Test
+    fun theOwnersTrialEndRefusesEditsOfflineOnceItPasses() {
+        val e = engine(access = AccessState(readOnly = false, writableUntilMillis = 5_000L))
+        e.onVisible()
+        backend.answerSession(CallResult.Unreachable)
+        e.add(name("Milk"))
+        assertEquals("before the trial end an offline edit is queued", 1, stored())
+        now = 5_000L
+        e.add(name("Bread"))
+        assertEquals("at the trial end the edit is refused, even offline", 1, stored())
+        assertTrue(view().readOnly)
+    }
+
+    @Test
+    fun queuedEditsAreNotSentOnceTheServerConfirmsReadOnly() {
+        val e = engine()
+        e.onVisible()
+        backend.answerSession(CallResult.Unreachable)
+        e.add(name("Milk"))
+        e.add(name("Bread"))
+        e.onNetworkAvailable()
+        backend.answerSession(CallResult.Ok(listOf(SessionFamily(fid, "MEMBER", "READ_ONLY"))))
+        assertEquals("queued edits are never sent while read-only", 0, backend.sends.size)
+        assertEquals(2, view().pending)
+        assertTrue(view().readOnly)
+    }
+
+    @Test
+    fun aReadOnlyRefusalStopsFurtherSending() {
+        val e = engine()
+        e.onVisible()
+        backend.answerSession(member)
+        e.add(name("Milk"))
+        e.add(name("Bread"))
+        val (first, pending) = backend.sends.removeAt(0)
+        pending.done(CallResult.Rejected("READ_ONLY", retryable = false))
+        assertEquals(OpState.REJECTED_TERMINAL, stores.outbox!!.operation(first.opId)!!.state)
+        assertEquals("the second edit is not sent after the refusal", 0, backend.sends.size)
+        assertTrue(view().readOnly)
+        e.add(name("Eggs"))
+        assertEquals(2, stored())
+    }
+
+    @Test
+    fun theOwnersTrialEndFromTheSessionIsReportedForSafekeeping() {
+        val e = engine()
+        e.onVisible()
+        backend.answerSession(CallResult.Ok(listOf(SessionFamily(fid, "OWNER", "READ_WRITE", "The Parks", 9_000L))))
+        assertEquals(listOf(AccessState(readOnly = false, writableUntilMillis = 9_000L)), accessReports)
+        assertEquals(9_000L, view().writableUntilMillis)
+        assertFalse(view().readOnly)
     }
 }

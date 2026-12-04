@@ -51,6 +51,10 @@ data class FamilyView(
     val problems: List<String>,
     /** Set when the saved list could not be projected (fail closed: nothing is shown). */
     val unreadable: String? = null,
+    /** R1b: the family is read-only (trial ended or entitlement expired). No edit is accepted or sent. */
+    val readOnly: Boolean = false,
+    /** R1b: the trial end, known to the owner only; null otherwise. */
+    val writableUntilMillis: Long? = null,
 )
 
 sealed interface EngineScreen {
@@ -100,6 +104,10 @@ class FamilySyncEngine(
     private val clock: () -> Long,
     private val publish: (EngineScreen) -> Unit,
     private val trace: (String) -> Unit = {},
+    /** R1b: the access this device last confirmed for this family (persisted by the caller). */
+    initialAccess: AccessState = AccessState.UNKNOWN,
+    /** R1b: called on [serial] whenever the server confirms a different access state. */
+    private val onAccess: (AccessState) -> Unit = {},
 ) {
     private val closed = AtomicBoolean(false)
 
@@ -124,6 +132,7 @@ class FamilySyncEngine(
     private var cancelRetry: (() -> Unit)? = null
     private var retryDelay = INITIAL_BACKOFF_MS
     private var problem: String? = null
+    private var access: AccessState = initialAccess
 
     val isClosed: Boolean get() = closed.get()
 
@@ -178,17 +187,20 @@ class FamilySyncEngine(
     }
 
     fun add(name: ItemName) = submit {
+        if (refusedReadOnly()) return@submit
         mutate { ob -> ob.enqueue(OpId.random(), ob.key, ob.currentEpoch, ItemCommand.Add(ItemId.random(), name, Category.MISC)) }
     }
 
     /** An explicit value, never a toggle (Rev 2 section 4). */
     fun setChecked(itemId: ItemId, checked: Boolean) = submit {
+        if (refusedReadOnly()) return@submit
         // The image only labels a later rejection (for example ITEM_DELETED) once the item is gone.
         val image = currentItems().firstOrNull { it.itemId == itemId }?.let { ItemImage(it.itemId, it.name, it.category) }
         mutate { ob -> ob.enqueue(OpId.random(), ob.key, ob.currentEpoch, ItemCommand.Edit(itemId, null, null, checked), image) }
     }
 
     fun delete(itemId: ItemId) = submit {
+        if (refusedReadOnly()) return@submit
         val shown = currentItems().firstOrNull { it.itemId == itemId }
         val image = shown?.let { ItemImage(it.itemId, it.name, it.category) }
         mutate { ob -> ob.enqueue(OpId.random(), ob.key, ob.currentEpoch, ItemCommand.Delete(itemId), image) }
@@ -432,6 +444,7 @@ class FamilySyncEngine(
                             return@guarded
                         }
                         trace("op=SESSION_CHECK phase=end result=MEMBER")
+                        adoptAccess(AccessState(family.accessMode == "READ_ONLY", family.trialEndsAtMillis))
                         verified = true
                         retryDelay = INITIAL_BACKOFF_MS
                         if (reason == SessionReason.DENIED || deniedSinceResume) {
@@ -527,6 +540,8 @@ class FamilySyncEngine(
 
     private fun flush() {
         if (!visible || !verified || inFlight || revoked) return
+        // R1b: nothing is sent while read-only; the server would refuse it anyway.
+        if (!access.writableAt(clock())) return
         val ob = outbox ?: return
         when (val d = ob.dispatchNext()) {
             is Dispatch.Idle -> persist(ob, d.outbox)
@@ -554,6 +569,12 @@ class FamilySyncEngine(
             is CallResult.Rejected -> {
                 trace("op=SEND phase=end result=REJECTED code=${result.code}")
                 when {
+                    result.code == READ_ONLY -> {
+                        // R1b: the server says read-only. Record this refusal and send nothing more.
+                        applyTransition(ob.recordRejected(ob.key, op.opId, ServerErrorCode(result.code)))
+                        adoptAccess(access.copy(readOnly = true))
+                        render()
+                    }
                     result.code in ACCESS_CODES -> {
                         // Keep the operation unsent and ask the server whether access really ended.
                         applyTransition(ob.recordAmbiguous(ob.key, op.opId))
@@ -643,8 +664,26 @@ class FamilySyncEngine(
         val view = when (val p = ListProjector.project(snap, renderable(ob))) {
             is ProjectionResult.Projected -> FamilyView(familyId, p.projection.items, connection, lastSynced, pendingCount(ob), problems)
             is ProjectionResult.Refused -> FamilyView(familyId, emptyList(), connection, lastSynced, pendingCount(ob), problems, p.reason.name)
-        }
+        }.copy(readOnly = !access.writableAt(clock()), writableUntilMillis = access.writableUntilMillis)
         emit(EngineScreen.Ready(view))
+    }
+
+    /**
+     * R1b: a new edit while the family is read-only (as last confirmed, or because the owner's known
+     * trial end has passed, also offline) is refused before anything is written or queued.
+     */
+    private fun refusedReadOnly(): Boolean {
+        if (access.writableAt(clock())) return false
+        trace("op=EDIT_REFUSED reason=READ_ONLY")
+        render()
+        return true
+    }
+
+    private fun adoptAccess(next: AccessState) {
+        if (next == access) return
+        access = next
+        trace("op=ACCESS readOnly=${next.readOnly}")
+        onAccess(next)
     }
 
     private fun pendingCount(ob: FamilyOutbox): Int = ob.operations.count { it.state.isActive }
@@ -662,5 +701,8 @@ class FamilySyncEngine(
 
         /** Server answers that may mean access ended. Confirmed with account.getSession before any purge. */
         val ACCESS_CODES = setOf("MEMBERSHIP_REVOKED", "NOT_FOUND", "FORBIDDEN")
+
+        /** The server's refusal for a family whose trial or entitlement ended (invariant 4). */
+        const val READ_ONLY = "READ_ONLY"
     }
 }

@@ -37,7 +37,13 @@ class CallableBackend(context: Context, private val callbacks: Executor) : Famil
             (data["joinedFamilies"] as? List<*>).orEmpty().mapNotNull { f ->
                 val m = f as? Map<*, *> ?: return@mapNotNull null
                 val id = m["familyId"] as? String ?: return@mapNotNull null
-                SessionFamily(id, m["role"] as? String ?: "", m["accessMode"] as? String ?: "NONE")
+                SessionFamily(
+                    familyId = id,
+                    role = m["role"] as? String ?: "",
+                    accessMode = m["accessMode"] as? String ?: "NONE",
+                    displayName = m["displayName"] as? String,
+                    trialEndsAtMillis = (m["trialEndsAt"] as? String)?.let(::instantMillis),
+                )
             }
         }
 
@@ -252,4 +258,11 @@ class FirestoreListHub(context: Context, private val callbacks: Executor) : List
         val rev = d.getLong("rev") ?: return null
         ServerItem(id, name, category, rev, checked = checked)
     }
+}
+
+/** RFC 3339 instant (as the backend formats it) to epoch millis; null when unparseable (fail closed: no trial end known). */
+internal fun instantMillis(text: String): Long? = try {
+    java.time.Instant.parse(text).toEpochMilli()
+} catch (_: java.time.format.DateTimeParseException) {
+    null
 }

@@ -232,9 +232,14 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun finishSignOut(uid: String, outcomes: List<PurgeOutcome>) {
         val failed = outcomes.any { it == PurgeOutcome.FAILED }
+        val known = prefs.getStringSet(familiesKey(uid), emptySet()).orEmpty()
         prefs.edit {
             remove(lastFamilyKey(uid))
             remove(ownerKey(uid))
+            for (fid in known) {
+                remove(accessKey(uid, fid) + ":ro")
+                remove(accessKey(uid, fid) + ":until")
+            }
             if (!failed) remove(familiesKey(uid))
         }
         auth.signOut()
@@ -363,6 +368,8 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
             clock = System::currentTimeMillis,
             publish = { screen -> main.post { onEngineScreen(uid, screen) } },
             trace = FamilySyncRuntime::trace,
+            initialAccess = loadAccess(uid, fid),
+            onAccess = { state -> saveAccess(uid, fid, state) },
         )
         engine = e
         e.start()
@@ -416,6 +423,22 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
         closeEngine()
     }
 
+    /** R1b: the last confirmed access for (account, family), so edits stay refused offline after a restart. */
+    private fun loadAccess(uid: String, fid: String): AccessState {
+        val key = accessKey(uid, fid)
+        if (!prefs.contains("$key:ro")) return AccessState.UNKNOWN
+        val until = prefs.getLong("$key:until", -1L).takeIf { it >= 0 }
+        return AccessState(prefs.getBoolean("$key:ro", false), until)
+    }
+
+    private fun saveAccess(uid: String, fid: String, state: AccessState) {
+        val key = accessKey(uid, fid)
+        prefs.edit {
+            putBoolean("$key:ro", state.readOnly)
+            if (state.writableUntilMillis != null) putLong("$key:until", state.writableUntilMillis) else remove("$key:until")
+        }
+    }
+
     private fun describe(r: CallResult<*>): String = when (r) {
         is CallResult.Ok -> "OK"
         is CallResult.Rejected -> r.code
@@ -433,5 +456,8 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
 
         /** Every family store this account opened on this device: all are purged at sign-out (D11-3). */
         fun familiesKey(uid: String) = "families:" + EncryptedFamilyStore.accountPrefsKey(uid)
+
+        /** R1b: per (account, family); neither raw identifier appears in the key. */
+        fun accessKey(uid: String, fid: String) = "access:" + EncryptedFamilyStore.accountPrefsKey("$uid|$fid")
     }
 }
