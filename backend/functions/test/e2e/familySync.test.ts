@@ -174,3 +174,38 @@ describe("R1b callables over the wire", () => {
     assert.equal((await read(C, `invitePreviewThrottles/${C.user.uid}`)).status, 403);
   });
 });
+
+// BC-PLAY-READY-01 R2 (A3-PLAY R2 amendment): members.remove, members.leave and account.delete over
+// the wire (PL-PP-WP03-55, -56). These run last: they end B's membership in F1.
+describe("R2 callables over the wire", () => {
+  test("members.remove: A gets B's opaque memberRef and removes B; B loses list access at once", async () => {
+    const res = await call<{ members: { role: string; memberRef: string | null }[] }>(A, "membersList", { apiVersion: V, familyId: F1 });
+    const ref = res.members.find((m) => m.role === "MEMBER")?.memberRef;
+    assert.match(ref ?? "", /^[A-Za-z0-9_-]{22}$/);
+    assert.ok(!JSON.stringify(res).includes(B.user.uid));
+    assert.equal(await rejectedCode(B, "membersRemove", { apiVersion: V, opId: newOpId(), familyId: F1, familyEpoch: 1, memberRef: ref }), "OWNER_REQUIRED");
+    assert.deepEqual(await call(A, "membersRemove", { apiVersion: V, opId: newOpId(), familyId: F1, familyEpoch: 1, memberRef: ref }), { familyId: F1, removed: true });
+    assert.equal((await read(B, `families/${F1}/listItems`)).status, 403);
+    assert.equal(await rejectedCode(B, "itemsAdd", { apiVersion: V, opId: newOpId(), familyId: F1, familyEpoch: 1, itemId: newOpId(), name: "x", category: "MISC" }), "MEMBERSHIP_REVOKED");
+    assert.equal((await read(A, `families/${F1}/listItems`)).status, 200);
+  });
+
+  test("members.leave: the owner is refused; a former member's leave is a success", async () => {
+    assert.equal(await rejectedCode(A, "membersLeave", { apiVersion: V, opId: newOpId(), familyId: F1, familyEpoch: 1 }), "OWNER_CANNOT_LEAVE");
+    assert.deepEqual(await call(B, "membersLeave", { apiVersion: V, opId: newOpId(), familyId: F1, familyEpoch: 1 }), { familyId: F1, left: true });
+  });
+
+  test("account.delete: a freshly signed-in owner deletes their account; the family closes; the Auth user is gone", async () => {
+    const D = await newClient("r2-delete");
+    const fam = await call<{ familyId: string }>(D, "familiesCreate", { apiVersion: V, opId: newOpId(), payload: { displayName: "Ds" } });
+    assert.deepEqual(await call(D, "accountDelete", { apiVersion: V, opId: newOpId() }), { deletion: "COMPLETED" });
+    await assert.rejects(adminAuth.getUser(D.user.uid), (e: { code?: string }) => e.code === "auth/user-not-found");
+    const rec = await adminFamily(fam.familyId);
+    assert.equal(rec["lifecycleState"], "DELETION_PENDING");
+  });
+});
+
+async function adminFamily(familyId: string): Promise<Record<string, unknown>> {
+  const { db } = await import("../support/emulator.js");
+  return (await db.doc(`families/${familyId}`).get()).data() ?? {};
+}

@@ -17,6 +17,7 @@ import type { Clock } from "../domain/clock.js";
 import { toRfc3339 } from "../domain/clock.js";
 import { idempotencyKey, requestHash } from "../persistence/idempotency.js";
 import { paths } from "../persistence/paths.js";
+import { assertAccountNotDeleted } from "../persistence/accountDeletion.js";
 import type { Actor } from "./familiesCreate.js";
 import { idempotencyRecord } from "./familySync.js";
 import { MAX_TRANSACTION_ATTEMPTS } from "./lifecycleCommon.js";
@@ -34,6 +35,7 @@ export function accountSetProfileHandler(deps: { readonly db: Firestore; readonl
     const idemRef = db.doc(paths.idempotency(idempotencyKey(actor.uid, request.opId)));
     return db.runTransaction(
       async (tx) => {
+        await assertAccountNotDeleted(tx, db, actor.uid); // R2: no new data for an account being deleted
         const idem = await tx.get(idemRef);
         if (idem.exists) {
           if (idem.get("command") !== command || idem.get("requestHash") !== hash) throw new DomainError("IDEMPOTENCY_KEY_REUSED");

@@ -3,7 +3,8 @@
  * family, for a caller who is an ACTIVE member of it (AC-2, AC-8).
  *
  * Returns each member's display name, role and whether it is the caller, owner first, then by join
- * time. It never returns a uid, an email or any other account field. A member without a usable
+ * time. It never returns a uid, an email or any other account field. R2: an owner caller also gets
+ * an opaque memberRef on each MEMBER row (for members.remove). A member without a usable
  * name is returned with `displayName: null` (the app shows a neutral label).
  *
  * Order: authentication (adapter) -> verified email -> schema -> [one read-only snapshot: the family
@@ -21,11 +22,18 @@ import { familyLifecycleFrom } from "../persistence/lifecycleStore.js";
 import { paths } from "../persistence/paths.js";
 import type { Actor } from "./familiesCreate.js";
 import { requireVerifiedEmail } from "./familySync.js";
+import { memberRefFor } from "../domain/memberRef.js";
+import { joinedMillis } from "./membersRemove.js";
 
 export interface MemberSummary {
   readonly displayName: string | null;
   readonly role: "OWNER" | "MEMBER";
   readonly isSelf: boolean;
+  /**
+   * R2: the opaque reference members.remove takes (domain/memberRef.ts). Present only when the
+   * caller is the owner and only on MEMBER rows; null otherwise. Never a uid.
+   */
+  readonly memberRef: string | null;
 }
 
 export interface MembersListData {
@@ -53,12 +61,15 @@ export function membersListHandler(deps: { readonly db: Firestore; readonly cloc
 
         const edges = (await tx.get(db.collection(paths.familyMembers(request.familyId)))).docs.filter((d) => d.get("state") === "ACTIVE");
         const users = edges.length > 0 ? await tx.getAll(...edges.map((d) => db.doc(paths.user(d.id)))) : [];
+        const callerIsOwner = family.ownerUid === actor.uid && me.get("role") === "OWNER";
         const rows = edges.map((edge, i) => {
           const role = edge.get("role");
           if (role !== "OWNER" && role !== "MEMBER") throw new DomainError("INTERNAL");
           const joined = edge.get("joinedAt");
+          const joinedAt = joinedMillis(joined);
+          const memberRef = callerIsOwner && role === "MEMBER" && joinedAt !== null ? memberRefFor(request.familyId, edge.id, joinedAt) : null;
           return {
-            summary: { displayName: shownName(users[i]?.get("displayName")), role, isSelf: edge.id === actor.uid } as MemberSummary,
+            summary: { displayName: shownName(users[i]?.get("displayName")), role, isSelf: edge.id === actor.uid, memberRef } as MemberSummary,
             joinedMillis: typeof joined?.toMillis === "function" ? (joined.toMillis() as number) : Number.MAX_SAFE_INTEGER,
           };
         });

@@ -38,6 +38,7 @@ import { IDEMPOTENCY_RETENTION_MS, idempotencyKey, requestHash } from "../persis
 import { familyLifecycleFrom } from "../persistence/lifecycleStore.js";
 import type { FamilyLifecycle } from "../persistence/lifecycleStore.js";
 import { paths } from "../persistence/paths.js";
+import { assertAccountNotDeleted } from "../persistence/accountDeletion.js";
 import type { Actor } from "./familiesCreate.js";
 import { MAX_TRANSACTION_ATTEMPTS } from "./lifecycleCommon.js";
 
@@ -54,7 +55,7 @@ export const INVITE_TTL_MS = 48 * 3_600_000;
 /** API v0.4 invites.accept: capacity max six, subject to billing. */
 export const FAMILY_MEMBER_CAPACITY = 6;
 
-const LIFECYCLE_REJECTIONS: Readonly<Record<string, DomainErrorCode>> = {
+export const LIFECYCLE_REJECTIONS: Readonly<Record<string, DomainErrorCode>> = {
   UNENTITLED_AWAITING_PAYMENT: "UNENTITLED_AWAITING_PAYMENT",
   CLOSURE_PENDING_BILLING: "FAMILY_CLOSURE_PENDING",
   CLOSING: "FAMILY_CLOSING",
@@ -402,6 +403,7 @@ export function invitesAcceptHandler(deps: SyncDeps) {
 
     return db.runTransaction(
       async (tx) => {
+        await assertAccountNotDeleted(tx, db, actor.uid); // R2: no new data for an account being deleted
         const [idem, invite] = await tx.getAll(idemRef, inviteRef);
         if (idem?.exists) {
           if (idem.get("command") !== command || idem.get("requestHash") !== hash) throw new DomainError("IDEMPOTENCY_KEY_REUSED");

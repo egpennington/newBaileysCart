@@ -345,14 +345,40 @@ export interface ReleaseWrite {
   /** users/{ownerUid} as read in this transaction; it must name this family (checked by decideRelease). */
   readonly userData: Readonly<Record<string, unknown>>;
   readonly nowMillis: number;
-  /** "WAIVER" or "DEADLINE", for the audit record. */
-  readonly trigger: "WAIVER" | "DEADLINE";
+  /** "WAIVER" or "DEADLINE", for the audit record; "ACCOUNT_DELETION" for an owner's account.delete (R2). */
+  readonly trigger: "WAIVER" | "DEADLINE" | "ACCOUNT_DELETION";
+  /**
+   * R2 account.delete closes and releases in ONE transaction, so it writes each document once:
+   * extra fields for the family update (closure fields) and for the closure-case write.
+   */
+  readonly familyFields?: Readonly<Record<string, unknown>>;
+  readonly caseFields?: Readonly<Record<string, unknown>>;
+}
+
+/** R2 (PL R-1): content deletion is targeted within 24 hours of DELETION_PENDING (not a verified guarantee). */
+export const PURGE_TARGET_MS = 24 * 3_600_000;
+
+/** The durable purge job, written in the same transaction that enters DELETION_PENDING. */
+export function purgeJobDoc(familyId: string, nowMillis: number): Record<string, unknown> {
+  return {
+    familyId,
+    state: "PENDING",
+    enqueuedAt: Timestamp.fromMillis(nowMillis),
+    dueBy: Timestamp.fromMillis(nowMillis + PURGE_TARGET_MS),
+    nextAttemptAt: Timestamp.fromMillis(nowMillis),
+    attempts: 0,
+    lastErrorCode: null,
+    completedAt: null,
+    schemaVersion: SCHEMA_VERSION,
+  };
 }
 
 /**
  * Enter DELETION_PENDING: compare-and-clear the owner claim, retire the owner's membership edges
  * (so account.getSession HB-3 stays consistent), write the release audit and leave the trial
- * ledger untouched. DELETION_PENDING is not PURGED: no family data is deleted here.
+ * ledger untouched. No family data is deleted here: R2 enqueues the durable content-purge job
+ * (workers/deletionWorkers.ts) in this same transaction, so every path into DELETION_PENDING
+ * (waiver, deadline, cancellation worker, account deletion) schedules the purge exactly once.
  */
 export function writeReleaseMilestone(db: Firestore, tx: Transaction, w: ReleaseWrite): ClosureCase {
   const { family, closure, nowMillis } = w;
@@ -366,10 +392,12 @@ export function writeReleaseMilestone(db: Firestore, tx: Transaction, w: Release
     revision: closure.revision + 1,
   };
   tx.update(db.doc(paths.family(family.familyId)), {
+    ...(w.familyFields ?? {}),
     lifecycleState: "DELETION_PENDING",
     lifecycleRevision: family.lifecycleRevision + 1,
   });
-  writeCase(db, tx, released);
+  tx.set(db.doc(paths.closureCase(released.caseId)), { ...caseToDoc(released), ...(w.caseFields ?? {}) }, { merge: true });
+  tx.set(db.doc(paths.purgeJob(family.familyId)), purgeJobDoc(family.familyId, nowMillis));
   tx.set(db.doc(paths.user(family.ownerUid)), {
     ...w.userData,
     ownedFamilyId: null,

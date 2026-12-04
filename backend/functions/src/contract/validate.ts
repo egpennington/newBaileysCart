@@ -435,3 +435,41 @@ export function parseInvitePreviewRequest(data: unknown): InvitePreviewRequest {
   if (typeof code !== "string" || !INVITE_CODE.test(code)) throw invalid("code", "MALFORMED");
   return { apiVersion: API_VERSION, code };
 }
+
+export interface MemberRemoveRequest extends FamilyMutationRequest {
+  readonly memberRef: string;
+}
+
+/** R2 memberRef: 22 base64url characters (an opaque, server-derived membership reference). */
+const MEMBER_REF = /^[A-Za-z0-9_-]{22}$/;
+
+/** members.remove: `{apiVersion, opId, familyId, familyEpoch, memberRef}`. Never a uid. */
+export function parseMemberRemoveRequest(data: unknown): Parsed<MemberRemoveRequest> {
+  const obj = asPlainObject(data, "request");
+  checkApiVersion(obj);
+  rejectUnknownKeys(obj, ["apiVersion", "opId", "familyId", "familyEpoch", "memberRef"], "");
+  const memberRef = obj["memberRef"];
+  if (memberRef === undefined) throw invalid("memberRef", "MISSING");
+  if (typeof memberRef !== "string" || !MEMBER_REF.test(memberRef)) throw invalid("memberRef", "MALFORMED");
+  const request: MemberRemoveRequest = {
+    apiVersion: API_VERSION,
+    opId: checkOpId(obj),
+    familyId: checkFamilyId(obj),
+    familyEpoch: checkFamilyEpoch(obj),
+    memberRef,
+  };
+  return { request, raw: obj };
+}
+
+export interface AccountDeleteRequest {
+  readonly apiVersion: typeof API_VERSION;
+  readonly opId: string;
+}
+
+/** account.delete: `{apiVersion, opId}` only. The account is always the authenticated caller. */
+export function parseAccountDeleteRequest(data: unknown): AccountDeleteRequest {
+  const obj = asPlainObject(data, "request");
+  checkApiVersion(obj);
+  rejectUnknownKeys(obj, ["apiVersion", "opId"], "");
+  return { apiVersion: API_VERSION, opId: checkOpId(obj) };
+}
