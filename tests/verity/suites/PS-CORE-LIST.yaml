@@ -25,3 +25,6 @@ proofpoints_in_bc_family_sync_01_step2:
 scope_note_bc_play_ready_r1a: "BC-PLAY-READY-01 R1a (PL-authorized 2026-12-01): the family app, its encrypted storage and the Firebase client move to the main source set; emulator configuration stays debug-only and release has no hosted project yet. Local evidence; FORGE and GAI D4 pending."
 proofpoints_in_bc_play_ready_r1a:
   - PL-PP-WP03-49 (partial)
+scope_note_bc_play_ready_r1b: "BC-PLAY-READY-01 R1b (PL-authorized 2026-12-03): the customer family experience on the local Emulator Suite: onboarding, profile, families, invites with preview, join, members, settings, picker, read-only after the trial; the family app is the launcher of every build (release: service unavailable). Local evidence; FORGE and GAI D4 pending."
+proofpoints_in_bc_play_ready_r1b:
+  - PL-PP-WP03-48 (partial)

@@ -1,0 +1,32 @@
+# New in BC-PLAY-READY-01 R1b (PL authorization 2026-12-03; A3-PLAY subset, decision B3).
+id: PL-PP-WP03-52
+name: "A3-PLAY (R1b): account.setProfile, members.list and invites.preview keep identities private, answer only members, never consume an invite, give one INVITE_INVALID for every unusable code, are rate-limited; invites last 48 hours; a family holds at most six"
+feature: "backend/functions/src/commands/accountSetProfile.ts, membersList.ts, invitesPreview.ts; familySync.ts INVITE_TTL_MS; contract/validate.ts; docs/specs/BC-PLAY-READY-01_A3-PLAY_R1b_CONTRACT_AMENDMENT.md"
+suite: PS-ACCESS-ISOLATION
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "BC-PLAY-READY-01 R1b (local Emulator Suite only)"
+slice_coverage: "PARTIAL. Handlers against the Firestore emulator, the callable wire against the Functions emulator, and unit tests. Hosted deployment is R4."
+preconditions:
+  - "R1b tree"
+steps:
+  - "Unit: invitePolicy.test.ts, r1bContract.test.ts"
+  - "Emulator: r1bFamilyExperience.test.ts (19 tests), familySync.test.ts"
+  - "Wire: e2e/familySync.test.ts 'R1b callables over the wire' (profiles and throttle records not client-readable)"
+  - "Negative controls NC-137..NC-145"
+expected:
+  - "setProfile: own name only, PL-5 rules, idempotent, verified email not required"
+  - "members.list: ACTIVE members only, names and roles, no uid/email/family ID; non-member NOT_FOUND"
+  - "invites.preview: name, inviter and expiry only; never consumes; one INVITE_INVALID; 10 per hour per account"
+  - "Invite valid until 48 h minus 1 ms, invalid at 48 h; seventh member FAMILY_FULL"
+evidence:
+  - "C:/dev/bc-r1b-evidence/backend/ (unit, emulator and wire logs)"
+  - "C:/dev/bc-r1b-evidence/nc/NC-137..NC-145.json"
+depths:
+  D1: "local PASS"
+  D2: "local PASS (emulator)"
+  D3: "local PASS (two-emulator journey uses all three)"
+  D4: "NOT_RUN (GAI)"
+status: "PARTIAL: local D1-D3 PASS; FORGE and GAI D4 pending"
