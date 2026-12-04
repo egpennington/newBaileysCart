@@ -384,3 +384,54 @@ export function parseItemUndoDeleteRequest(data: unknown): Parsed<ItemUndoDelete
     raw: obj,
   };
 }
+
+// --- BC-PLAY-READY-01 R1b (A3-PLAY subset, PL-approved 2026-12-03). Strict like every other request. ---
+
+export interface SetProfileRequest {
+  readonly apiVersion: typeof API_VERSION;
+  readonly opId: string;
+  readonly payload: { readonly displayName: string };
+}
+
+/** account.setProfile: the caller's own display name (PL-5 rules), nothing else. */
+export function parseSetProfileRequest(data: unknown): Parsed<SetProfileRequest> {
+  const obj = asPlainObject(data, "request");
+  checkApiVersion(obj);
+  rejectUnknownKeys(obj, ["apiVersion", "opId", "payload"], "");
+  const opId = checkOpId(obj);
+  const payload = asPlainObject(obj["payload"], "payload");
+  rejectUnknownKeys(payload, ["displayName"], "payload");
+  if (!("displayName" in payload)) throw invalid("payload.displayName", "MISSING");
+  return { request: { apiVersion: API_VERSION, opId, payload: { displayName: validateDisplayName(payload["displayName"]) } }, raw: obj };
+}
+
+export interface MembersListRequest {
+  readonly apiVersion: typeof API_VERSION;
+  readonly familyId: string;
+}
+
+/** members.list: a read; no opId (an opId that is supplied must still be well-formed, as for reads). */
+export function parseMembersListRequest(data: unknown): MembersListRequest {
+  const obj = asPlainObject(data, "request");
+  checkApiVersion(obj);
+  rejectUnknownKeys(obj, ["apiVersion", "opId", "familyId"], "");
+  if (obj["opId"] !== undefined && !isUuidV4(obj["opId"])) throw invalid("opId", "NOT_A_UUID_V4");
+  return { apiVersion: API_VERSION, familyId: checkFamilyId(obj) };
+}
+
+export interface InvitePreviewRequest {
+  readonly apiVersion: typeof API_VERSION;
+  readonly code: string;
+}
+
+/** invites.preview: the normalized 16-character code only (clients strip spaces and dashes, uppercase). */
+export function parseInvitePreviewRequest(data: unknown): InvitePreviewRequest {
+  const obj = asPlainObject(data, "request");
+  checkApiVersion(obj);
+  rejectUnknownKeys(obj, ["apiVersion", "opId", "code"], "");
+  if (obj["opId"] !== undefined && !isUuidV4(obj["opId"])) throw invalid("opId", "NOT_A_UUID_V4");
+  const code = obj["code"];
+  if (code === undefined) throw invalid("code", "MISSING");
+  if (typeof code !== "string" || !INVITE_CODE.test(code)) throw invalid("code", "MALFORMED");
+  return { apiVersion: API_VERSION, code };
+}

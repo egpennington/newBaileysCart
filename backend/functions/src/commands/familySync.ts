@@ -61,11 +61,11 @@ const LIFECYCLE_REJECTIONS: Readonly<Record<string, DomainErrorCode>> = {
   DELETION_PENDING: "FAMILY_DELETION_PENDING",
 };
 
-function requireVerifiedEmail(actor: Actor): void {
+export function requireVerifiedEmail(actor: Actor): void {
   if (!actor.emailVerified) throw new DomainError("EMAIL_VERIFICATION_REQUIRED");
 }
 
-function idempotencyRecord(actor: Actor, command: string, opId: string, hash: string, response: unknown, nowMillis: number) {
+export function idempotencyRecord(actor: Actor, command: string, opId: string, hash: string, response: unknown, nowMillis: number) {
   return {
     actorUid: actor.uid,
     opId,

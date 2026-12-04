@@ -148,3 +148,29 @@ describe("household C is isolated from F1", () => {
     assert.equal((await list(A, F1))[milk]?.checked, true);
   });
 });
+
+// BC-PLAY-READY-01 R1b (A3-PLAY subset): the three new callables over the wire (PL-PP-WP03-52).
+describe("R1b callables over the wire", () => {
+  test("A names itself; B previews a fresh invite (name, inviter, expiry only) without consuming it", async () => {
+    assert.deepEqual(await call(A, "accountSetProfile", { apiVersion: V, opId: newOpId(), payload: { displayName: "Mom" } }), { displayName: "Mom" });
+    const inv = await call<{ code: string }>(A, "invitesCreate", { apiVersion: V, opId: newOpId(), familyId: F1, familyEpoch: 1 });
+    const seen = await call<Record<string, unknown>>(C, "invitesPreview", { apiVersion: V, code: inv.code });
+    assert.deepEqual(Object.keys(seen).sort(), ["expiresAt", "familyName", "inviterName"]);
+    assert.equal(seen["inviterName"], "Mom");
+    assert.ok(!JSON.stringify(seen).includes(F1));
+    // C (a third household) learned the name but still cannot read F1's list.
+    assert.equal((await read(C, `families/${F1}/listItems`)).status, 403);
+  });
+
+  test("members.list: B sees both members with roles; C gets NOT_FOUND", async () => {
+    const res = await call<{ members: { displayName: string | null; role: string; isSelf: boolean }[] }>(B, "membersList", { apiVersion: V, familyId: F1 });
+    assert.deepEqual(res.members.map((m) => [m.displayName, m.role, m.isSelf]), [["Mom", "OWNER", false], [null, "MEMBER", true]]);
+    assert.equal(await rejectedCode(C, "membersList", { apiVersion: V, familyId: F1 }), "NOT_FOUND");
+  });
+
+  test("profiles and preview rate-limit records are not client-readable", async () => {
+    assert.equal((await read(B, `users/${A.user.uid}`)).status, 403);
+    assert.equal((await read(A, `users/${A.user.uid}`)).status, 403);
+    assert.equal((await read(C, `invitePreviewThrottles/${C.user.uid}`)).status, 403);
+  });
+});
