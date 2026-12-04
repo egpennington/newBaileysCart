@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
@@ -76,8 +77,20 @@ sealed interface FamilyUi {
         val message: String? = null,
     ) : FamilyUi
 
-    data class Revoked(val unsent: Int, val outcome: PurgeOutcome) : FamilyUi
+    /** R2: [reason] chooses the message; [familyName] is the name this device last knew, if any. */
+    data class Revoked(
+        val unsent: Int,
+        val outcome: PurgeOutcome,
+        val reason: RevokeReason = RevokeReason.NO_LONGER_MEMBER,
+        val familyName: String? = null,
+    ) : FamilyUi
 }
+
+/** R2: the Leave confirmation. [unsent] is null when the count is not known. */
+data class LeavePrompt(val familyName: String?, val unsent: Int?, val busy: Boolean = false, val message: String? = null)
+
+/** R2: the Delete-account confirmation (password re-entry). [owner] chooses the explanation. */
+data class DeletePrompt(val owner: Boolean, val familyName: String?, val busy: Boolean = false, val message: String? = null)
 
 /** The sign-out confirmation (D11-3). [unsent] is null when the count is not known (store locked or opening). */
 data class SignOutPrompt(val unsent: Int?)
@@ -101,6 +114,14 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Non-null while the sign-out confirmation is shown. */
     var signOutPrompt: SignOutPrompt? by mutableStateOf(null)
+        private set
+
+    /** R2: non-null while the Leave confirmation is shown. */
+    var leavePrompt: LeavePrompt? by mutableStateOf(null)
+        private set
+
+    /** R2: non-null while the Delete-account confirmation is shown. */
+    var deletePrompt: DeletePrompt? by mutableStateOf(null)
         private set
 
     /** R1b: joining a family (preview, verify, join), shown over the current screen when not Idle. */
@@ -128,6 +149,9 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
         newOpId = { UUID.randomUUID().toString() },
         publish = ::onJoinState,
     )
+
+    /** R2: leave and delete act only on a server decision (FamilyExit). */
+    private val exit = FamilyExit(backend) { UUID.randomUUID().toString() }
 
     private var engine: FamilySyncEngine? = null
     private var familyId: String? = null
@@ -315,6 +339,14 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         ui = FamilyUi.SignedOut(busy = true)
+        purgeAccountStores(uid, "SIGNOUT_DONE") { outcomes -> finishSignOut(uid, outcomes) }
+    }
+
+    /**
+     * D11-3 (and R2 account deletion): the open store and every other family store this account used
+     * on this device are purged key first; nothing is sent. [done] runs on the main thread.
+     */
+    private fun purgeAccountStores(uid: String, traceOp: String, done: (List<PurgeOutcome>) -> Unit) {
         val known = prefs.getStringSet(familiesKey(uid), emptySet()).orEmpty().toSet()
         val e = engine
         val openFamily = familyId
@@ -330,8 +362,8 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
                     PurgeOutcome.FAILED
                 }
             }
-            FamilySyncRuntime.trace("op=SIGNOUT_DONE stores=${outcomes.size} failed=${outcomes.count { it == PurgeOutcome.FAILED }}")
-            main.post { finishSignOut(uid, outcomes) }
+            FamilySyncRuntime.trace("op=$traceOp stores=${outcomes.size} failed=${outcomes.count { it == PurgeOutcome.FAILED }}")
+            main.post { done(outcomes) }
         }
         if (e != null && openFamily != null) {
             e.discardForSignOut { outcome ->
@@ -344,8 +376,8 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun finishSignOut(uid: String, outcomes: List<PurgeOutcome>) {
-        val failed = outcomes.any { it == PurgeOutcome.FAILED }
+    /** Removes this account's saved preferences; the family list is kept only if a purge failed. */
+    private fun forgetAccount(uid: String, failed: Boolean) {
         val known = prefs.getStringSet(familiesKey(uid), emptySet()).orEmpty()
         prefs.edit {
             remove(lastFamilyKey(uid))
@@ -356,8 +388,147 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
             }
             if (!failed) remove(familiesKey(uid))
         }
+    }
+
+    private fun finishSignOut(uid: String, outcomes: List<PurgeOutcome>) {
+        val failed = outcomes.any { it == PurgeOutcome.FAILED }
+        forgetAccount(uid, failed)
         auth.signOut()
         ui = FamilyUi.SignedOut(message = if (failed) "Signed out. This phone's saved copy couldn't be fully removed." else null)
+    }
+
+    // ---- R2: leave, remove, delete account ---------------------------------------------------
+
+    /** Members only (the owner cannot leave). Always confirmed first, with the unsent changes it discards. */
+    fun requestLeave() {
+        val current = ui as? FamilyUi.InFamily ?: return
+        if (current.isOwner) return
+        val unsent = (current.screen as? EngineScreen.Ready)?.view?.pending
+        leavePrompt = LeavePrompt(current.familyName, unsent)
+    }
+
+    fun cancelLeave() {
+        if (leavePrompt?.busy != true) leavePrompt = null
+    }
+
+    /** After confirmation: the server ends the membership first; only then is this device's copy purged. */
+    fun confirmLeave() {
+        val prompt = leavePrompt ?: return
+        val uid = auth.currentUser?.uid ?: return
+        val fid = familyId ?: return
+        val epoch = familyEpoch
+        val e = engine
+        leavePrompt = prompt.copy(busy = true, message = null)
+        exit.leave(
+            fid,
+            epoch,
+            purge = { report ->
+                engine = null
+                familyId = null
+                val deliver: (PurgeOutcome) -> Unit = { outcome -> main.post { report(outcome) } }
+                if (e != null) {
+                    e.discardAfterLeave(deliver)
+                } else {
+                    FamilySyncRuntime.serial.execute {
+                        deliver(try { stores.purge(uid, fid) } catch (_: Exception) { PurgeOutcome.FAILED })
+                    }
+                }
+            },
+        ) { result ->
+            when (result) {
+                is FamilyExit.LeaveResult.Left -> {
+                    leavePrompt = null
+                    prefs.edit {
+                        remove(lastFamilyKey(uid))
+                        remove(accessKey(uid, fid) + ":ro")
+                        remove(accessKey(uid, fid) + ":until")
+                        if (result.outcome != PurgeOutcome.FAILED) {
+                            putStringSet(familiesKey(uid), prefs.getStringSet(familiesKey(uid), emptySet()).orEmpty() - fid)
+                        }
+                    }
+                    ui = FamilyUi.Revoked(prompt.unsent ?: 0, result.outcome, RevokeReason.LEFT, prompt.familyName)
+                }
+                is FamilyExit.LeaveResult.Refused -> leavePrompt = prompt.copy(busy = false, message = "Couldn't leave: ${result.code}")
+                FamilyExit.LeaveResult.NotConfirmed -> leavePrompt = prompt.copy(busy = false, message = UNREACHABLE)
+            }
+        }
+    }
+
+    /** Owner only (the server refuses anyone else). [member] comes from the owner's Members page. */
+    fun removeMember(member: Member) {
+        val fid = familyId ?: return
+        val ref = member.memberRef ?: return
+        (ui as? FamilyUi.InFamily)?.let { ui = it.copy(busy = true, message = null) }
+        backend.removeMember(UUID.randomUUID().toString(), fid, familyEpoch, ref) { r ->
+            val current = ui as? FamilyUi.InFamily ?: return@removeMember
+            if (familyId != fid) return@removeMember
+            val who = member.displayName ?: "The member"
+            ui = when (r) {
+                is CallResult.Ok -> current.copy(busy = false, message = "$who was removed from the family.")
+                is CallResult.Rejected -> current.copy(busy = false, message = if (r.code == "MEMBER_NOT_FOUND") "$who is no longer a member." else "Couldn't remove $who: ${r.code}")
+                else -> current.copy(busy = false, message = "Couldn't remove $who: ${describe(r)}")
+            }
+            loadMembers()
+        }
+    }
+
+    fun requestDeleteAccount() {
+        val current = ui as? FamilyUi.InFamily
+        deletePrompt = DeletePrompt(owner = current?.isOwner == true, familyName = current?.familyName)
+    }
+
+    fun cancelDeleteAccount() {
+        if (deletePrompt?.busy != true) deletePrompt = null
+    }
+
+    /**
+     * After the user re-entered their password: sign in again (a fresh ID token, auth_time now), then
+     * account.delete. Only a server acceptance purges this device's copies and signs out.
+     */
+    fun confirmDeleteAccount(password: String) {
+        val prompt = deletePrompt ?: return
+        val user = auth.currentUser ?: return
+        val email = user.email
+        if (email.isNullOrBlank() || password.isEmpty()) {
+            deletePrompt = prompt.copy(message = "Enter your password to confirm.")
+            return
+        }
+        deletePrompt = prompt.copy(busy = true, message = null)
+        user.reauthenticate(EmailAuthProvider.getCredential(email, password)).addOnCompleteListener(mainExecutor) { t ->
+            if (!t.isSuccessful) {
+                deletePrompt = prompt.copy(busy = false, message = authMessage(t.exception))
+                return@addOnCompleteListener
+            }
+            user.getIdToken(true).addOnCompleteListener(mainExecutor) { fresh ->
+                if (!fresh.isSuccessful) {
+                    deletePrompt = prompt.copy(busy = false, message = UNREACHABLE)
+                    return@addOnCompleteListener
+                }
+                val uid = user.uid
+                exit.deleteAccount(purgeAll = { report -> purgeAccountStores(uid, "DELETE_PURGE", report) }) { result ->
+                    when (result) {
+                        is FamilyExit.DeleteResult.Deleted -> {
+                            deletePrompt = null
+                            joinFlow.cancel()
+                            pendingLink = null
+                            val failed = result.purges.any { it == PurgeOutcome.FAILED }
+                            forgetAccount(uid, failed)
+                            auth.signOut()
+                            ui = FamilyUi.SignedOut(
+                                message = buildString {
+                                    append("Your account was deleted.")
+                                    if (result.state == AccountDeletion.IN_PROGRESS) append(" Removing your data finishes on our side shortly.")
+                                    if (failed) append(" This phone's saved copy couldn't be fully removed.")
+                                },
+                            )
+                        }
+                        FamilyExit.DeleteResult.NeedsSignIn -> deletePrompt = prompt.copy(busy = false, message = "Please enter your password again.")
+                        FamilyExit.DeleteResult.Blocked -> deletePrompt = prompt.copy(busy = false, message = "This account can't be deleted while a subscription is active.")
+                        FamilyExit.DeleteResult.NotConfirmed -> deletePrompt = prompt.copy(busy = false, message = UNREACHABLE)
+                    }
+                }
+            }
+        }
     }
 
     /** Locked store: open it again without changing anything. */
@@ -590,8 +761,9 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
                 remove(lastFamilyKey(uid))
                 remove(ownerKey(uid))
             }
+            val name = (ui as? FamilyUi.InFamily)?.familyName
             closeEngine()
-            ui = FamilyUi.Revoked(screen.unsent, screen.outcome)
+            ui = FamilyUi.Revoked(screen.unsent, screen.outcome, screen.reason, name)
             return
         }
         val current = ui as? FamilyUi.InFamily ?: return
