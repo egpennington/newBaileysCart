@@ -47,15 +47,53 @@ class CallableBackend(context: Context, private val callbacks: Executor) : Famil
             }
         }
 
-    override fun createFamily(opId: String, done: (CallResult<FamilyRef>) -> Unit) =
-        call("familiesCreate", mapOf("apiVersion" to API_VERSION, "opId" to opId, "payload" to emptyMap<String, Any>()), done, ::familyRef)
+    override fun createFamily(opId: String, displayName: String?, done: (CallResult<FamilyRef>) -> Unit) =
+        call(
+            "familiesCreate",
+            mapOf(
+                "apiVersion" to API_VERSION,
+                "opId" to opId,
+                "payload" to (if (displayName != null) mapOf("displayName" to displayName) else emptyMap<String, Any>()),
+            ),
+            done,
+            ::familyRef,
+        )
 
-    override fun createInvite(opId: String, familyId: String, familyEpoch: Long, done: (CallResult<String>) -> Unit) =
+    override fun createInvite(opId: String, familyId: String, familyEpoch: Long, done: (CallResult<InviteIssued>) -> Unit) =
         call(
             "invitesCreate",
             mapOf("apiVersion" to API_VERSION, "opId" to opId, "familyId" to familyId, "familyEpoch" to familyEpoch),
             done,
-        ) { data -> data["code"] as? String ?: throw IllegalStateException("no invite code") }
+        ) { data ->
+            InviteIssued(
+                code = data["code"] as? String ?: throw IllegalStateException("no invite code"),
+                expiresAtMillis = (data["expiresAt"] as? String)?.let(::instantMillis),
+            )
+        }
+
+    override fun setProfile(opId: String, displayName: String, done: (CallResult<String>) -> Unit) =
+        call(
+            "accountSetProfile",
+            mapOf("apiVersion" to API_VERSION, "opId" to opId, "payload" to mapOf("displayName" to displayName)),
+            done,
+        ) { data -> data["displayName"] as? String ?: throw IllegalStateException("no displayName") }
+
+    override fun listMembers(familyId: String, done: (CallResult<List<Member>>) -> Unit) =
+        call("membersList", mapOf("apiVersion" to API_VERSION, "familyId" to familyId), done) { data ->
+            (data["members"] as? List<*>).orEmpty().mapNotNull { row ->
+                val m = row as? Map<*, *> ?: return@mapNotNull null
+                Member(m["displayName"] as? String, m["role"] as? String ?: return@mapNotNull null, m["isSelf"] == true)
+            }
+        }
+
+    override fun previewInvite(code: String, done: (CallResult<InvitePreview>) -> Unit) =
+        call("invitesPreview", mapOf("apiVersion" to API_VERSION, "code" to code), done) { data ->
+            InvitePreview(
+                familyName = data["familyName"] as? String,
+                inviterName = data["inviterName"] as? String,
+                expiresAtMillis = (data["expiresAt"] as? String)?.let(::instantMillis),
+            )
+        }
 
     override fun acceptInvite(opId: String, code: String, done: (CallResult<FamilyRef>) -> Unit) =
         call("invitesAccept", mapOf("apiVersion" to API_VERSION, "opId" to opId, "code" to code), done, ::familyRef)

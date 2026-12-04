@@ -39,9 +39,15 @@ class FamilySyncEngineTest {
             sessions += Pending(done)
         }
 
-        override fun createFamily(opId: String, done: (CallResult<FamilyRef>) -> Unit) = error("unused")
+        override fun createFamily(opId: String, displayName: String?, done: (CallResult<FamilyRef>) -> Unit) = error("unused")
 
-        override fun createInvite(opId: String, familyId: String, familyEpoch: Long, done: (CallResult<String>) -> Unit) = error("unused")
+        override fun createInvite(opId: String, familyId: String, familyEpoch: Long, done: (CallResult<InviteIssued>) -> Unit) = error("unused")
+
+        override fun setProfile(opId: String, displayName: String, done: (CallResult<String>) -> Unit) = error("unused")
+
+        override fun listMembers(familyId: String, done: (CallResult<List<Member>>) -> Unit) = error("unused")
+
+        override fun previewInvite(code: String, done: (CallResult<InvitePreview>) -> Unit) = error("unused")
 
         override fun acceptInvite(opId: String, code: String, done: (CallResult<FamilyRef>) -> Unit) = error("unused")
 

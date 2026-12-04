@@ -54,6 +54,15 @@ data class AccessState(val readOnly: Boolean, val writableUntilMillis: Long?) {
 
 data class FamilyRef(val familyId: String, val familyEpoch: Long)
 
+/** R1b: an invite as `invites.create` returns it, once. */
+data class InviteIssued(val code: String, val expiresAtMillis: Long?)
+
+/** R1b: `members.list` (A3-PLAY). Never a uid or email; [displayName] null = no usable name. */
+data class Member(val displayName: String?, val role: String, val isSelf: Boolean)
+
+/** R1b: `invites.preview` (A3-PLAY). No family ID. */
+data class InvitePreview(val familyName: String?, val inviterName: String?, val expiresAtMillis: Long?)
+
 /**
  * Callables. Every callback must be delivered on the engine's serial executor (the adapter is
  * given that executor), never on the calling thread.
@@ -61,9 +70,19 @@ data class FamilyRef(val familyId: String, val familyEpoch: Long)
 interface FamilyBackend {
     fun getSession(done: (CallResult<List<SessionFamily>>) -> Unit)
 
-    fun createFamily(opId: String, done: (CallResult<FamilyRef>) -> Unit)
+    /** [displayName] is the family's name (R1b: always given by the app; optional in the contract). */
+    fun createFamily(opId: String, displayName: String?, done: (CallResult<FamilyRef>) -> Unit)
 
-    fun createInvite(opId: String, familyId: String, familyEpoch: Long, done: (CallResult<String>) -> Unit)
+    fun createInvite(opId: String, familyId: String, familyEpoch: Long, done: (CallResult<InviteIssued>) -> Unit)
+
+    /** R1b: `account.setProfile`. Ok carries the stored (trimmed) name. */
+    fun setProfile(opId: String, displayName: String, done: (CallResult<String>) -> Unit)
+
+    /** R1b: `members.list`. */
+    fun listMembers(familyId: String, done: (CallResult<List<Member>>) -> Unit)
+
+    /** R1b: `invites.preview`. Never consumes the invite. */
+    fun previewInvite(code: String, done: (CallResult<InvitePreview>) -> Unit)
 
     fun acceptInvite(opId: String, code: String, done: (CallResult<FamilyRef>) -> Unit)
 

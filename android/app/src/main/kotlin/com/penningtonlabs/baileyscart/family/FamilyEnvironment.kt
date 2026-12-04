@@ -23,6 +23,15 @@ interface FamilyEnvironment {
     /** True when every callable must carry an App Check token (hosted). Without one nothing is sent. */
     val appCheckRequired: Boolean
 
+    /**
+     * R1b (PL decision B2): false when this build has no usable backend. The app then shows a
+     * service-unavailable screen and never creates a FirebaseApp or makes a network call.
+     */
+    val configured: Boolean
+
+    /** R1b (PL decision B1): the invite-link base (`https://<host>/join`), or null when links are not offered. */
+    val inviteLinkBase: String?
+
     /** Options for the app's own named FirebaseApp. Throws [EnvironmentUnavailableException] when not configured. */
     fun firebaseOptions(): FirebaseOptions
 

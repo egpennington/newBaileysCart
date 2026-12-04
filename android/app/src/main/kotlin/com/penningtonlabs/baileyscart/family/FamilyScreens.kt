@@ -1,5 +1,8 @@
 package com.penningtonlabs.baileyscart.family
 
+import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +17,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -27,24 +32,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.penningtonlabs.baileyscart.core.model.offline.ProjectedItem
 import com.penningtonlabs.baileyscart.core.model.offline.SyncMark
+import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /*
- * BC-FAMILY-SYNC-01 Step 2 family screens (BC-PLAY-READY-01 R1a: main source set, unchanged
- * screens; the only additions are the D-11 sign-out and reset confirmations). Test tags are exposed
- * as resource IDs so the two-emulator harness can drive and read the real UI with
- * `uiautomator dump` (no test dependency added).
+ * The family app's screens (BC-FAMILY-SYNC-01 Step 2; BC-PLAY-READY-01 R1a: main source set;
+ * R1b: the customer experience). Test tags are exposed as resource IDs so the two-emulator harness
+ * can drive and read the real UI with `uiautomator dump` (no test dependency added).
  */
+
+private const val DAY_MS = 86_400_000L
 
 @Composable
 fun FamilyHost(vm: FamilyViewModel) {
@@ -62,7 +71,8 @@ fun FamilyHost(vm: FamilyViewModel) {
             if (vm.banner.isNotEmpty()) Text(vm.banner, style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("banner"))
             when (val ui = vm.ui) {
                 FamilyUi.Starting -> Text("Starting…")
-                is FamilyUi.SignedOut -> SignedOutScreen(ui, vm)
+                is FamilyUi.SignedOut -> AuthScreen(ui, vm)
+                is FamilyUi.NeedsName -> NameScreen(ui, vm)
                 is FamilyUi.Unverified -> UnverifiedScreen(ui, vm)
                 is FamilyUi.NoFamily -> NoFamilyScreen(ui, vm)
                 is FamilyUi.InFamily -> InFamilyScreen(ui, vm)
@@ -70,7 +80,421 @@ fun FamilyHost(vm: FamilyViewModel) {
             }
         }
         vm.signOutPrompt?.let { SignOutDialog(it, vm) }
+        if (vm.join !is JoinState.Idle) JoinDialog(vm.join, vm)
     }
+}
+
+/** R1b (PL decision B2): a build with no configured service shows this and creates nothing. */
+@Composable
+fun ServiceUnavailableScreen() {
+    Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
+        Column(Modifier.safeDrawingPadding().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Bailey's Cart", style = MaterialTheme.typography.headlineSmall)
+            Text("The service isn't available yet.", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("service_unavailable"))
+            Text("This version of the app can't connect to a family list. Nothing on this phone was sent anywhere.")
+        }
+    }
+}
+
+// ---- account ---------------------------------------------------------------------------------
+
+@Composable
+private fun AuthScreen(ui: FamilyUi.SignedOut, vm: FamilyViewModel) {
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    val title = when (ui.mode) {
+        AuthMode.SIGN_IN -> "Sign in"
+        AuthMode.CREATE_ACCOUNT -> "Create your account"
+        AuthMode.RESET_PASSWORD -> "Reset your password"
+    }
+    Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("auth_title"))
+    if (ui.mode == AuthMode.CREATE_ACCOUNT) Text("Everyone in the family uses their own account. Don't share passwords.")
+    OutlinedTextField(
+        value = email,
+        onValueChange = { email = it },
+        label = { Text("Email") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+        modifier = Modifier.fillMaxWidth().testTag("email"),
+    )
+    if (ui.mode != AuthMode.RESET_PASSWORD) {
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it },
+            label = { Text("Password") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth().testTag("password"),
+        )
+    }
+    when (ui.mode) {
+        AuthMode.SIGN_IN -> {
+            Button(onClick = { vm.signIn(email, password) }, enabled = !ui.busy, modifier = Modifier.testTag("sign_in")) { Text("Sign in") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { vm.showAuth(AuthMode.CREATE_ACCOUNT) }, modifier = Modifier.testTag("go_create")) { Text("Create an account") }
+                TextButton(onClick = { vm.showAuth(AuthMode.RESET_PASSWORD) }, modifier = Modifier.testTag("go_reset")) { Text("Forgot password?") }
+            }
+        }
+        AuthMode.CREATE_ACCOUNT -> {
+            Button(onClick = { vm.signUp(email, password) }, enabled = !ui.busy, modifier = Modifier.testTag("sign_up")) { Text("Create account") }
+            TextButton(onClick = { vm.showAuth(AuthMode.SIGN_IN) }, modifier = Modifier.testTag("go_sign_in")) { Text("I already have an account") }
+        }
+        AuthMode.RESET_PASSWORD -> {
+            Button(onClick = { vm.sendPasswordReset(email) }, enabled = !ui.busy, modifier = Modifier.testTag("send_reset")) { Text("Send reset link") }
+            TextButton(onClick = { vm.showAuth(AuthMode.SIGN_IN) }, modifier = Modifier.testTag("go_sign_in")) { Text("Back to sign in") }
+        }
+    }
+    if (ui.busy) Text("Working…", modifier = Modifier.testTag("busy"))
+    Message(ui.message)
+}
+
+@Composable
+private fun NameScreen(ui: FamilyUi.NeedsName, vm: FamilyViewModel) {
+    var name by remember { mutableStateOf("") }
+    Text("What should your family call you?", style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("name_title"))
+    Text("Other members see this name. It isn't your email, and you can change it later.")
+    NameField(name, "Your name") { name = it }
+    Button(onClick = { vm.saveName(name) }, enabled = !ui.busy, modifier = Modifier.testTag("save_name")) { Text("Continue") }
+    if (ui.busy) Text("Working…", modifier = Modifier.testTag("busy"))
+    Message(ui.message)
+}
+
+@Composable
+private fun NameField(value: String, label: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { if (it.codePointCount(0, it.length) <= 50) onChange(it) },
+        label = { Text(label) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+        modifier = Modifier.fillMaxWidth().testTag("name_input"),
+    )
+}
+
+@Composable
+private fun UnverifiedScreen(ui: FamilyUi.Unverified, vm: FamilyViewModel) {
+    Text("Verify your email", style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("unverified"))
+    Text("We sent a link to ${ui.email}. Open it, then come back and tap \"I've verified\". You need a verified email to create or join a family.")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = vm::checkVerified, modifier = Modifier.testTag("verified")) { Text("I've verified") }
+        OutlinedButton(onClick = vm::resendVerification, modifier = Modifier.testTag("resend")) { Text("Resend") }
+    }
+    Text("Have an invite? You can look at it now.", style = MaterialTheme.typography.titleSmall)
+    JoinEntry(vm, busy = false)
+    TextButton(onClick = vm::requestSignOut, modifier = Modifier.testTag("sign_out")) { Text("Sign out") }
+    Message(ui.message)
+}
+
+// ---- no family yet: create or join --------------------------------------------------------------
+
+@Composable
+private fun NoFamilyScreen(ui: FamilyUi.NoFamily, vm: FamilyViewModel) {
+    var familyName by remember { mutableStateOf("") }
+    Text("Welcome", style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("no_family"))
+    Text("Start a family list, or join one with an invite.", style = MaterialTheme.typography.bodyLarge)
+    Text("Start a family", style = MaterialTheme.typography.titleMedium)
+    OutlinedTextField(
+        value = familyName,
+        onValueChange = { if (it.codePointCount(0, it.length) <= 50) familyName = it },
+        label = { Text("Family name, for example The Parks") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+        modifier = Modifier.fillMaxWidth().testTag("family_name_input"),
+    )
+    Button(onClick = { vm.createFamily(familyName) }, enabled = !ui.busy, modifier = Modifier.testTag("create_family")) { Text("Create family") }
+    Text("Join a family", style = MaterialTheme.typography.titleMedium)
+    JoinEntry(vm, busy = ui.busy)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = vm::retryResolve, enabled = !ui.busy, modifier = Modifier.testTag("refresh")) { Text("Refresh") }
+        TextButton(onClick = vm::requestSignOut, modifier = Modifier.testTag("sign_out")) { Text("Sign out") }
+    }
+    if (ui.busy) Text("Working…", modifier = Modifier.testTag("busy"))
+    Message(ui.message)
+}
+
+/** AC-5: type a code, or tap Paste (the clipboard is read only on that tap). Either way, a preview comes first. */
+@Composable
+private fun JoinEntry(vm: FamilyViewModel, busy: Boolean) {
+    val context = LocalContext.current
+    var code by remember { mutableStateOf("") }
+    OutlinedTextField(
+        value = code,
+        onValueChange = { code = it },
+        label = { Text("Invite code") },
+        placeholder = { Text("ABCD-EFGH-JKMN-PQRS") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+        modifier = Modifier.fillMaxWidth().testTag("invite_input"),
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { vm.offerCode(code) }, enabled = !busy && code.isNotBlank(), modifier = Modifier.testTag("join")) { Text("Continue") }
+        OutlinedButton(onClick = { vm.pasteCode { readClipboardText(context) } }, enabled = !busy, modifier = Modifier.testTag("paste")) { Text("Paste invite code") }
+    }
+}
+
+/** R1b: the invite preview, verification at join, and join progress (AC-1, AC-4). */
+@Composable
+private fun JoinDialog(state: JoinState, vm: FamilyViewModel) {
+    val title: String
+    val body: String
+    var confirm: (@Composable () -> Unit)? = null
+    when (state) {
+        is JoinState.Checking -> {
+            title = "Checking the invite…"
+            body = "Code ${InviteCodes.format(state.code)}"
+        }
+        is JoinState.Ready -> {
+            title = "Join ${state.preview.familyName ?: "this family"}?"
+            body = inviteLine(state.preview)
+            confirm = { Button(onClick = vm::confirmJoin, modifier = Modifier.testTag("join_confirm")) { Text("Join") } }
+        }
+        is JoinState.NeedsVerification -> {
+            title = "Verify your email to join"
+            body = "Open the verification link we emailed you, then tap \"I've verified\" to join ${state.preview.familyName ?: "the family"}."
+            confirm = { Button(onClick = vm::checkVerified, modifier = Modifier.testTag("join_verified")) { Text("I've verified") } }
+        }
+        is JoinState.Joining -> {
+            title = "Joining ${state.preview.familyName ?: "the family"}…"
+            body = "One moment."
+        }
+        is JoinState.Joined -> {
+            title = "Joined"
+            body = ""
+        }
+        is JoinState.Problem -> {
+            title = "Can't use this invite"
+            body = state.message
+        }
+        JoinState.Idle -> return
+    }
+    AlertDialog(
+        onDismissRequest = vm::cancelJoin,
+        modifier = Modifier.semantics { testTagsAsResourceId = true },
+        title = { Text(title, modifier = Modifier.testTag("join_title")) },
+        text = { Text(body, modifier = Modifier.testTag("join_detail")) },
+        confirmButton = { confirm?.invoke() ?: TextButton(onClick = vm::cancelJoin, modifier = Modifier.testTag("join_ok")) { Text("OK") } },
+        dismissButton = if (confirm != null) {
+            { TextButton(onClick = vm::cancelJoin, modifier = Modifier.testTag("join_cancel")) { Text("Not now") } }
+        } else {
+            null
+        },
+    )
+}
+
+private fun inviteLine(p: InvitePreview): String {
+    val by = p.inviterName?.let { "Invited by $it." } ?: "You were invited."
+    val until = p.expiresAtMillis?.let { " This invite works until ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it))}." } ?: ""
+    return by + until
+}
+
+// ---- in a family --------------------------------------------------------------------------------
+
+@Composable
+private fun InFamilyScreen(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
+    BackHandler(enabled = ui.page != FamilyPage.LIST) { vm.showPage(FamilyPage.LIST) }
+    TopBar(ui, vm)
+    when (ui.page) {
+        FamilyPage.LIST -> when (val s = ui.screen) {
+            EngineScreen.Opening -> Text("Opening the saved list…")
+            is EngineScreen.Locked -> LockedPanel(s.reason, vm)
+            is EngineScreen.Revoked -> Text("Checking access…")
+            is EngineScreen.Ready -> ListPage(s.view, ui, vm)
+        }
+        FamilyPage.MEMBERS -> MembersPage(ui)
+        FamilyPage.INVITE -> InvitePage(ui, vm)
+        FamilyPage.SETTINGS -> SettingsPage(ui, vm)
+    }
+    Message(ui.message)
+}
+
+@Composable
+private fun TopBar(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
+    var picking by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(ui.familyName ?: "Your family", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).testTag("family_name"))
+        // AC-6: a picker only for people in more than one family.
+        if (ui.families.size > 1) {
+            Column {
+                TextButton(onClick = { picking = true }, modifier = Modifier.testTag("switch_family")) { Text("Switch") }
+                DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
+                    ui.families.forEach { f ->
+                        DropdownMenuItem(
+                            text = { Text((f.displayName ?: "Unnamed family") + if (f.role == "OWNER") " (Owner)" else "") },
+                            onClick = {
+                                picking = false
+                                vm.switchFamily(f.familyId)
+                            },
+                            modifier = Modifier.testTag("family_option:${f.displayName ?: ""}"),
+                        )
+                    }
+                }
+            }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        PageButton("List", "page_list", ui.page == FamilyPage.LIST) { vm.showPage(FamilyPage.LIST) }
+        PageButton("Members", "page_members", ui.page == FamilyPage.MEMBERS) { vm.showPage(FamilyPage.MEMBERS) }
+        if (ui.isOwner) PageButton("Invite", "invite", ui.page == FamilyPage.INVITE) { vm.showPage(FamilyPage.INVITE) }
+        PageButton("Settings", "page_settings", ui.page == FamilyPage.SETTINGS) { vm.showPage(FamilyPage.SETTINGS) }
+    }
+}
+
+@Composable
+private fun PageButton(label: String, tag: String, selected: Boolean, onClick: () -> Unit) {
+    if (selected) {
+        Button(onClick = onClick, modifier = Modifier.testTag(tag)) { Text(label) }
+    } else {
+        TextButton(onClick = onClick, modifier = Modifier.testTag(tag)) { Text(label) }
+    }
+}
+
+@Composable
+private fun ListPage(view: FamilyView, ui: FamilyUi.InFamily, vm: FamilyViewModel) {
+    var draft by remember { mutableStateOf("") }
+    var draftError by remember { mutableStateOf<String?>(null) }
+    Text(statusLine(view), modifier = Modifier.testTag("status"))
+    TrialBanner(view, ui.isOwner)
+    if (view.pending > 0) {
+        val waiting = if (view.readOnly) "${view.pending} change(s) can't be sent while the list is read-only" else "${view.pending} change(s) waiting to sync"
+        Text(waiting, modifier = Modifier.testTag("pending"))
+    }
+    view.problems.forEach { Text("Not applied — $it", color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("problem")) }
+    view.unreadable?.let { Text("The list can't be shown ($it).", color = MaterialTheme.colorScheme.error) }
+    if (!view.readOnly) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = {
+                    draft = it
+                    draftError = null
+                },
+                label = { Text("Add an item") },
+                singleLine = true,
+                modifier = Modifier.weight(1f).testTag("item_input"),
+            )
+            Button(
+                onClick = {
+                    draftError = vm.add(draft)
+                    if (draftError == null) draft = ""
+                },
+                modifier = Modifier.testTag("add"),
+            ) { Text("Add") }
+        }
+        Message(draftError)
+    }
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+        items(view.items, key = { it.itemId.value }) { item -> ItemRow(item, view.readOnly, vm) }
+    }
+    if (view.items.isEmpty()) Text("No items yet.", modifier = Modifier.testTag("empty"))
+}
+
+/** R1b: the owner's trial countdown, and the read-only notice for everyone (AC: preserve the 21-day trial). */
+@Composable
+private fun TrialBanner(view: FamilyView, isOwner: Boolean) {
+    if (view.readOnly) {
+        Text(
+            "Read-only: this family's trial has ended. You can see the list, but changes are turned off.",
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag("read_only_banner"),
+        )
+        return
+    }
+    val until = view.writableUntilMillis ?: return
+    if (!isOwner) return
+    val days = ((until - System.currentTimeMillis() + DAY_MS - 1) / DAY_MS).coerceAtLeast(0)
+    Text(if (days == 1L) "Trial: 1 day left" else "Trial: $days days left", modifier = Modifier.testTag("trial_banner"))
+}
+
+@Composable
+private fun ItemRow(item: ProjectedItem, readOnly: Boolean, vm: FamilyViewModel) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().testTag("item:${item.name}"),
+    ) {
+        Checkbox(
+            checked = item.checked,
+            onCheckedChange = { vm.setChecked(item.itemId, it) },
+            enabled = !readOnly,
+            modifier = Modifier.testTag("check:${item.name}"),
+        )
+        Text(
+            item.name + if (item.sync == SyncMark.PENDING) "  (waiting)" else "",
+            modifier = Modifier.weight(1f).testTag("name:${item.name}"),
+        )
+        if (!readOnly) TextButton(onClick = { vm.delete(item.itemId) }, modifier = Modifier.testTag("delete:${item.name}")) { Text("Delete") }
+    }
+}
+
+/** AC-2: names and roles only; never emails or account IDs. */
+@Composable
+private fun MembersPage(ui: FamilyUi.InFamily) {
+    Text("Members", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("members_title"))
+    val members = ui.members
+    if (members == null) {
+        Text("Loading…")
+        return
+    }
+    members.forEach { m ->
+        val role = if (m.role == "OWNER") "(Owner)" else "(Member)"
+        val you = if (m.isSelf) " (you)" else ""
+        val name = m.displayName ?: "Family member"
+        Text("$name $role$you", modifier = Modifier.testTag("member:$name"))
+    }
+    Text("${members.size} of 6 members")
+}
+
+/** Owner only: a fresh single-use code, shared through the share sheet or copied. */
+@Composable
+private fun InvitePage(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
+    val context = LocalContext.current
+    Text("Invite someone", style = MaterialTheme.typography.titleMedium)
+    Text("Each invite works once, for one person, for 48 hours.")
+    val invite = ui.invite
+    if (invite == null) {
+        Text(if (ui.busy) "Creating an invite…" else "No invite yet.")
+        if (!ui.busy) Button(onClick = vm::createInvite, modifier = Modifier.testTag("new_invite")) { Text("Create an invite") }
+        return
+    }
+    Text(InviteCodes.format(invite.code), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("invite_code"))
+    invite.expiresAtMillis?.let {
+        Text("Expires ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it))}", modifier = Modifier.testTag("invite_expiry"))
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { share(context, vm.shareText(invite)) }, modifier = Modifier.testTag("share_invite")) { Text("Share invite") }
+        OutlinedButton(onClick = { copyToClipboard(context, "Invite code", InviteCodes.format(invite.code)) }, modifier = Modifier.testTag("copy_code")) { Text("Copy code") }
+    }
+    TextButton(onClick = vm::createInvite, modifier = Modifier.testTag("new_invite")) { Text("Create a different invite") }
+}
+
+private fun share(context: Context, text: String) {
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    context.startActivity(Intent.createChooser(send, "Share invite"))
+}
+
+@Composable
+private fun SettingsPage(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
+    var name by remember { mutableStateOf(vm.currentName ?: "") }
+    Text("Settings", style = MaterialTheme.typography.titleMedium)
+    NameField(name, "Your name") { name = it }
+    Button(onClick = { vm.saveName(name) }, enabled = !ui.busy, modifier = Modifier.testTag("save_name")) { Text("Save name") }
+    Text("Join another family", style = MaterialTheme.typography.titleSmall)
+    JoinEntry(vm, busy = ui.busy)
+    TextButton(onClick = vm::requestSignOut, modifier = Modifier.testTag("sign_out")) { Text("Sign out") }
+}
+
+@Composable
+private fun RevokedScreen(ui: FamilyUi.Revoked, vm: FamilyViewModel) {
+    Text("You no longer have access to this family.", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("revoked"))
+    Text(
+        "${ui.unsent} change(s) weren't sent because you no longer have access to this family. " +
+            "This device's copy was removed (${ui.outcome}).",
+        modifier = Modifier.testTag("revoked_detail"),
+    )
+    Button(onClick = vm::acknowledgeRevoked, modifier = Modifier.testTag("revoked_ok")) { Text("OK") }
 }
 
 /** D11-3: sign-out always asks first, and says what it discards. */
@@ -139,161 +563,6 @@ private fun LockedPanel(reason: String, vm: FamilyViewModel) {
 @Composable
 private fun Message(text: String?) {
     if (text != null) Text(text, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("message"))
-}
-
-@Composable
-private fun SignedOutScreen(ui: FamilyUi.SignedOut, vm: FamilyViewModel) {
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    Text("Sign in", style = MaterialTheme.typography.titleMedium)
-    OutlinedTextField(
-        value = email,
-        onValueChange = { email = it },
-        label = { Text("Email") },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("email"),
-    )
-    OutlinedTextField(
-        value = password,
-        onValueChange = { password = it },
-        label = { Text("Password") },
-        singleLine = true,
-        visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("password"),
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { vm.signUp(email, password) }, enabled = !ui.busy, modifier = Modifier.testTag("sign_up")) { Text("Create account") }
-        OutlinedButton(onClick = { vm.signIn(email, password) }, enabled = !ui.busy, modifier = Modifier.testTag("sign_in")) { Text("Sign in") }
-    }
-    Message(ui.message)
-}
-
-@Composable
-private fun UnverifiedScreen(ui: FamilyUi.Unverified, vm: FamilyViewModel) {
-    Text("Verify ${ui.email}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("unverified"))
-    Text("Open the verification link we emailed you, then continue.")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = vm::checkVerified, modifier = Modifier.testTag("verified")) { Text("I've verified") }
-        OutlinedButton(onClick = vm::resendVerification, modifier = Modifier.testTag("resend")) { Text("Resend") }
-        TextButton(onClick = vm::requestSignOut, modifier = Modifier.testTag("sign_out")) { Text("Sign out") }
-    }
-    Message(ui.message)
-}
-
-@Composable
-private fun NoFamilyScreen(ui: FamilyUi.NoFamily, vm: FamilyViewModel) {
-    var code by remember { mutableStateOf("") }
-    Text("No household yet", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("no_family"))
-    Button(onClick = vm::createHousehold, enabled = !ui.busy, modifier = Modifier.testTag("create_household")) { Text("Create household") }
-    OutlinedTextField(
-        value = code,
-        onValueChange = { code = it },
-        label = { Text("Invitation code") },
-        singleLine = true,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("invite_input"),
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { vm.join(code) }, enabled = !ui.busy && code.isNotBlank(), modifier = Modifier.testTag("join")) { Text("Join") }
-        TextButton(onClick = vm::retryResolve, enabled = !ui.busy, modifier = Modifier.testTag("refresh")) { Text("Refresh") }
-        TextButton(onClick = vm::requestSignOut, modifier = Modifier.testTag("sign_out")) { Text("Sign out") }
-    }
-    if (ui.busy) Text("Working…", modifier = Modifier.testTag("busy"))
-    Message(ui.message)
-}
-
-@Composable
-private fun RevokedScreen(ui: FamilyUi.Revoked, vm: FamilyViewModel) {
-    Text("You no longer have access to this family.", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("revoked"))
-    Text(
-        "${ui.unsent} change(s) weren't sent because you no longer have access to this family. " +
-            "This device's copy was removed (${ui.outcome}).",
-        modifier = Modifier.testTag("revoked_detail"),
-    )
-    Button(onClick = vm::acknowledgeRevoked, modifier = Modifier.testTag("revoked_ok")) { Text("OK") }
-}
-
-@Composable
-private fun InFamilyScreen(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
-    when (val s = ui.screen) {
-        EngineScreen.Opening -> Text("Opening the saved list…")
-        is EngineScreen.Locked -> LockedPanel(s.reason, vm)
-        is EngineScreen.Revoked -> Text("Checking access…")
-        is EngineScreen.Ready -> ListScreen(s.view, ui, vm)
-    }
-}
-
-@Composable
-private fun ListScreen(view: FamilyView, ui: FamilyUi.InFamily, vm: FamilyViewModel) {
-    var draft by remember { mutableStateOf("") }
-    var draftError by remember { mutableStateOf<String?>(null) }
-    Text("Shared shopping list", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("list_title"))
-    Text(statusLine(view), modifier = Modifier.testTag("status"))
-    if (view.pending > 0) Text("${view.pending} change(s) waiting to sync", modifier = Modifier.testTag("pending"))
-    view.problems.forEach { Text("Not applied — $it", color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("problem")) }
-    view.unreadable?.let { Text("The list can't be shown ($it).", color = MaterialTheme.colorScheme.error) }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-            value = draft,
-            onValueChange = {
-                draft = it
-                draftError = null
-            },
-            label = { Text("Item") },
-            singleLine = true,
-            modifier = Modifier
-                .weight(1f)
-                .testTag("item_input"),
-        )
-        Button(
-            onClick = {
-                draftError = vm.add(draft)
-                if (draftError == null) draft = ""
-            },
-            modifier = Modifier.testTag("add"),
-        ) { Text("Add") }
-    }
-    Message(draftError)
-    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
-        items(view.items, key = { it.itemId.value }) { item -> ItemRow(item, vm) }
-    }
-    if (view.items.isEmpty()) Text("No items yet.", modifier = Modifier.testTag("empty"))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (ui.isOwner) OutlinedButton(onClick = vm::createInvite, modifier = Modifier.testTag("invite")) { Text("Invite") }
-        TextButton(onClick = vm::requestSignOut, modifier = Modifier.testTag("sign_out")) { Text("Sign out") }
-    }
-    ui.inviteCode?.let { Text(it, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("invite_code")) }
-    Message(ui.message)
-}
-
-@Composable
-private fun ItemRow(item: ProjectedItem, vm: FamilyViewModel) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("item:${item.name}"),
-    ) {
-        Checkbox(
-            checked = item.checked,
-            onCheckedChange = { vm.setChecked(item.itemId, it) },
-            modifier = Modifier.testTag("check:${item.name}"),
-        )
-        Text(
-            item.name + if (item.sync == SyncMark.PENDING) "  (waiting)" else "",
-            modifier = Modifier
-                .weight(1f)
-                .testTag("name:${item.name}"),
-        )
-        TextButton(onClick = { vm.delete(item.itemId) }, modifier = Modifier.testTag("delete:${item.name}")) { Text("Delete") }
-    }
 }
 
 private fun statusLine(view: FamilyView): String {
