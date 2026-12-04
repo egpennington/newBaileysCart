@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // FORGE npm audit gate. It evaluates the FULL npm audit (development dependencies included; no
 // --omit=dev) and blocks on every HIGH or CRITICAL finding, with ONE pinned, time-boxed,
-// advisory-scoped exception (BC-SEC-NPM-DEC01; PL Track 3 authorization, 2026-12-02; owner: the
+// advisory-scoped exception (BC-SEC-NPM-DEC02, renewing BC-SEC-NPM-DEC01; PL authorization 2026-12-04; owner: the
 // Project Lead). Adding, widening or renewing an exception requires a new PL decision and a change
 // to this file, its tests and the pinned workflow step in scripts/check-osv-exceptions.mjs.
 //
@@ -29,15 +29,15 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-// ---- Approved policy (BC-SEC-NPM-DEC01). Changing any value requires a new PL decision. ----
+// ---- Approved policy (BC-SEC-NPM-DEC02, renewing BC-SEC-NPM-DEC01 with its scope unchanged). Changing any value requires a new PL decision. ----
 // tar 7.x has no fixed 7.x release for these advisories (fixed in >=8.0.0, one in >=8.0.2), and
 // tar 8 breaks node-gyp 13.1.0 (GEP Track 1, rejected). firebase-tools and node-gyp require ^7.
 export const APPROVED = Object.freeze({
-  decision: 'BC-SEC-NPM-DEC01',
+  decision: 'BC-SEC-NPM-DEC02',
   package: 'tar',
   version: '7.5.24',
   severity: 'high',
-  until: '2026-12-16T00:00:00Z',
+  until: '2027-01-15T00:00:00Z',
   devRoots: Object.freeze(['firebase-tools']),
   ids: Object.freeze([
     'GHSA-25mm-r35j-6hgm', 'GHSA-3wwj-8j6r-q339', 'GHSA-4pf9-5fpx-xmr6', 'GHSA-6wwr-g865-f46r',

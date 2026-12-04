@@ -106,9 +106,18 @@ node ../../scripts/check-npm-audit.mjs npm-audit.json package-lock.json
 
 The gate fails on every HIGH or CRITICAL finding, except the one pinned exception below. A missing or malformed report also fails. `scripts/check-osv-exceptions.mjs` pins these workflow steps.
 
-### Security exception: BC-SEC-NPM-DEC01 (expires 2026-12-16)
+### Security exception: BC-SEC-NPM-DEC02 (expires 2027-01-15)
 
-One time-boxed, advisory-scoped exception is active. It was authorized by the PL on 2026-12-02 (Track 3), and the PL is its owner.
+One time-boxed, advisory-scoped exception is active. BC-SEC-NPM-DEC01 created it (PL, 2026-12-02, Track 3). BC-SEC-NPM-DEC02 renewed it on 2026-12-04 with its scope unchanged; only the decision name and the expiry changed. The PL is its owner.
+
+**Renewal check (2026-12-04):**
+- No upstream fix exists. `firebase-tools` 15.38.1 still requires `tar` `^7.5.21`, `node-gyp` 13.1.0 requires `^7.5.7`, and 7.5.24 is the last 7.x release.
+- The real audit lists exactly the 19 advisories DEC01 covered, all on `tar@7.5.24`. It is kept as `scripts/forge/tests/fixtures/npm-audit-bc-sec-npm-dec02.json`.
+
+**Follow-up (PL direction, 2026-12-04):**
+- A `tar@8.1.2` compatibility experiment is targeted for 2027-01-05.
+- If it fails, a proposal to isolate the emulator tooling is due by 2027-01-10.
+- Either outcome must be settled before 2027-01-15, when the gate fails again.
 
 | Item | Value |
 |---|---|
@@ -116,11 +125,11 @@ One time-boxed, advisory-scoped exception is active. It was authorized by the PL
 | Scope | development only: `firebase-tools` → `tar`, and `firebase-tools` → `superstatic` → `re2` → `node-gyp` → `tar`. No production path |
 | npm audit gate | the 18 HIGH advisories listed in `APPROVED.ids` in `scripts/check-npm-audit.mjs` (the MODERATE GHSA-p96f-8xj2-g85p is non-blocking there) |
 | osv-scanner | 19 entries in `backend/functions/osv-scanner.toml`: the 18 HIGH IDs plus GHSA-p96f-8xj2-g85p |
-| Expiry | `2026-12-16T00:00:00Z`, enforced three ways: the npm gate fails at or after it, the osv policy step rejects an expired or later `ignoreUntil` (ceiling `MAX_UNTIL`), and osv-scanner stops ignoring the entries |
+| Expiry | `2027-01-15T00:00:00Z`, enforced three ways: the npm gate fails at or after it, the osv policy step rejects an expired or later `ignoreUntil` (ceiling `MAX_UNTIL`), and osv-scanner stops ignoring the entries |
 
 **Why the exception is needed:**
 - No fixed `tar` 7.x release exists for these advisories; they are fixed only in `tar` 8.0.0 or later, one in 8.0.2 or later.
-- `firebase-tools` (through 15.37.0) and `node-gyp` 13.1.0 require `tar` `^7`.
+- `firebase-tools` (through 15.38.1) and `node-gyp` 13.1.0 require `tar` `^7`.
 - Forcing `tar` 8.0.2 with an override breaks `node-gyp install` (`extract needs input or file`). This was GEP Track 1, which the PL rejected.
 
 **What still fails the gate:**
