@@ -46,8 +46,11 @@ export interface SyncDeps {
   readonly clock: Clock;
 }
 
-/** Invites are single-use and short-lived (API v0.4 invites.create). */
-export const INVITE_TTL_MS = 24 * 3_600_000;
+/**
+ * Invites are single-use and short-lived. BC-PLAY-READY-01 R1b (A3-PLAY, PL-approved 2026-12-03):
+ * 48 hours, replacing the API v0.4 placeholder of 24 hours. Replays never extend it.
+ */
+export const INVITE_TTL_MS = 48 * 3_600_000;
 /** API v0.4 invites.accept: capacity max six, subject to billing. */
 export const FAMILY_MEMBER_CAPACITY = 6;
 
@@ -58,11 +61,11 @@ const LIFECYCLE_REJECTIONS: Readonly<Record<string, DomainErrorCode>> = {
   DELETION_PENDING: "FAMILY_DELETION_PENDING",
 };
 
-function requireVerifiedEmail(actor: Actor): void {
+export function requireVerifiedEmail(actor: Actor): void {
   if (!actor.emailVerified) throw new DomainError("EMAIL_VERIFICATION_REQUIRED");
 }
 
-function idempotencyRecord(actor: Actor, command: string, opId: string, hash: string, response: unknown, nowMillis: number) {
+export function idempotencyRecord(actor: Actor, command: string, opId: string, hash: string, response: unknown, nowMillis: number) {
   return {
     actorUid: actor.uid,
     opId,

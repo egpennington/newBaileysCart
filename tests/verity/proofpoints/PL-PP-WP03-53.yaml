@@ -1,0 +1,29 @@
+# New in BC-PLAY-READY-01 R1b (PL authorization 2026-12-03; decisions B1 and AC-5).
+id: PL-PP-WP03-53
+name: "Joining: a typed, pasted or linked code is only previewed; Join needs an explicit tap and a verified email; the clipboard is read only on the Paste tap; invite links carry the code in the URL fragment"
+feature: "JoinFlow.kt, InviteLinks.kt, ClipboardAccess.kt, FamilyScreens.kt (JoinEntry, JoinDialog), debug manifest VIEW filter for https://join.baileyscart.invalid/join"
+suite: PS-ACCESS-ISOLATION
+risk: high
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "BC-PLAY-READY-01 R1b (local; emulator-only link host; release has no link until R4)"
+slice_coverage: "PARTIAL. Links are verified on emulators with a VIEW intent aimed at the app (the reserved .invalid host cannot be domain-verified). The hosted fallback page and App Link verification are R4."
+preconditions:
+  - "R1b tree"
+steps:
+  - "JVM: JoinFlowTest (8), InviteLinksTest (3), ClipboardAccessScanTest (2)"
+  - "Two emulators: link while signed out, preview before verification, Join asks to verify; Paste only after the tap"
+  - "Negative controls NC-146 (clipboard read without a tap), NC-147 (a link joins without the tap)"
+expected:
+  - "No invites.accept call without the Join tap; no clipboard read except inside the Paste onClick"
+  - "Fragment links: the code never appears in the path or query; Android delivers the fragment in the VIEW intent"
+evidence:
+  - "C:/dev/bc-r1b-evidence/j1-j4/result.json (J3_*, AC5_*)"
+  - "C:/dev/bc-r1b-evidence/nc/NC-146.json, NC-147.json"
+depths:
+  D1: "local PASS"
+  D2: "n/a"
+  D3: "local PASS (two emulators)"
+  D4: "NOT_RUN (GAI)"
+status: "PARTIAL: local D1 and D3 PASS; FORGE and GAI D4 pending"

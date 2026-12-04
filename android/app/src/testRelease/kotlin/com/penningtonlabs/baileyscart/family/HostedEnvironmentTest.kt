@@ -1,6 +1,8 @@
 package com.penningtonlabs.baileyscart.family
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -23,5 +25,12 @@ class HostedEnvironmentTest {
         val env = familyEnvironment()
         assertThrows(EnvironmentUnavailableException::class.java) { env.firebaseOptions() }
         assertThrows(EnvironmentUnavailableException::class.java) { env.callableUrl("itemsAdd") }
+    }
+
+    @Test
+    fun withoutAnApprovedProjectTheAppReportsTheServiceUnavailable() {
+        // R1b (B2): the family app is the release launcher; it checks this before creating anything.
+        assertFalse(familyEnvironment().configured)
+        assertNull("no invite links before R4", familyEnvironment().inviteLinkBase)
     }
 }

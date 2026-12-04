@@ -41,6 +41,16 @@ internal object EmulatorEnvironment : FamilyEnvironment {
 
     override val appCheckRequired: Boolean = false
 
+    override val configured: Boolean = true
+
+    /**
+     * R1b (B1): emulator-only invite links. `.invalid` is a reserved top-level domain (RFC 2606), so
+     * no real site can ever serve it; only this build's debug intent filter handles it.
+     */
+    const val INVITE_HOST = "join.baileyscart.invalid"
+
+    override val inviteLinkBase: String = "https://$INVITE_HOST/join"
+
     override fun firebaseOptions(): FirebaseOptions = FirebaseOptions.Builder()
         .setProjectId(PROJECT_ID)
         .setApplicationId("1:000000000000:android:0000000000000000")

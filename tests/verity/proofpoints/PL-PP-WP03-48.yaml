@@ -1,0 +1,30 @@
+# Reserved for BC-PLAY-READY-01 R1b in R1a; used here (PL authorization 2026-12-03).
+id: PL-PP-WP03-48
+name: "The family experience on two emulators: Mom signs up, names herself, verifies and creates a family; Joe opens her invite link, previews it, verifies at join and joins; Mom adds Milk, Joe checks it, Mom sees it; both reopen signed in to the remembered family"
+feature: "FamilySyncActivity (launcher), FamilyViewModel, FamilyScreens (auth, name, verify, create, invite, join, list, members, settings, picker), JoinFlow, InviteLinks, FamilySyncEngine; backend account.setProfile, invites.preview, members.list, invites.accept"
+suite: PS-CORE-LIST
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: e2e
+slice: "BC-PLAY-READY-01 R1b (local Emulator Suite only; Gate C closed)"
+slice_coverage: "PARTIAL. Two Android emulators (emulator-5554 Medium_Phone_API_37.0, emulator-5556 BC_S2b_4KB_API37) against the local Emulator Suite. Hosted Firebase, real email delivery and Play are out of scope (R4/R5)."
+preconditions:
+  - "Debug APK from the R1b tree; Emulator Suite with the R1b functions; callables warmed with an authenticated throwaway account (the Functions-emulator cold start exceeds the app's 15 s timeout)"
+steps:
+  - "J1: Mom creates an account, sets the name Mom, verifies through the Auth emulator link, creates The Parks"
+  - "J2: Mom opens Invite: a formatted single-use code, its expiry, and the share sheet text (link and code)"
+  - "J3: Joe opens https://join.baileyscart.invalid/join#<code> while signed out, creates an account, names himself, sees 'Join The Parks?' (Invited by Mom) unverified, taps Join, is asked to verify, verifies, joins"
+  - "J4: Mom adds Milk; Joe sees it; Joe checks it; Mom sees it checked; the server list is [Milk, checked]"
+  - "Members on Joe: 'Mom (Owner)' and 'Joe (Member) (you)'; no email on screen"
+  - "Both apps force-stopped and relaunched: each reopens signed in to The Parks with Milk checked"
+expected:
+  - "Every journey check true (23/23 in the run record)"
+evidence:
+  - "C:/dev/bc-r1b-evidence/j1-j4/result.json and harness.log (run 4 PASS; runs 1-3 failed on harness issues, recorded in RUNS.md, no app change)"
+depths:
+  D1: "local PASS (JVM: JoinFlowTest, InviteLinksTest, FamilySyncEngineTest)"
+  D2: "local PASS (backend emulator and wire tests)"
+  D3: "local PASS (two emulators)"
+  D4: "NOT_RUN (GAI)"
+status: "PARTIAL: local D1-D3 PASS; FORGE and GAI D4 pending"

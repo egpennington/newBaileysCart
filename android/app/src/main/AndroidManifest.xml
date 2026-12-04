@@ -18,9 +18,15 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <!-- BC-PLAY-READY-01 R1b (PL decision B2, 2026-12-03): the family app is the launcher in every
+             build. Without a configured hosted project (release until R4) it shows a
+             service-unavailable screen and makes no network call. singleTop: an invite link that
+             arrives while the app is open reaches onNewIntent. No invite-link filter here: release
+             has no link until the hosted domain exists (R4); debug adds one for the emulators. -->
         <activity
-            android:name=".MainActivity"
-            android:exported="true">
+            android:name=".family.FamilySyncActivity"
+            android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

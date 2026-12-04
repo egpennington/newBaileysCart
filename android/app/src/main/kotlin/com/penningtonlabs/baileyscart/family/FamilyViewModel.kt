@@ -9,7 +9,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
+import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.FirebaseAuthWeakPasswordException
+import com.google.firebase.auth.UserProfileChangeRequest
 import com.penningtonlabs.baileyscart.core.model.offline.ItemId
 import com.penningtonlabs.baileyscart.core.model.offline.ItemName
 import com.penningtonlabs.baileyscart.core.model.offline.NameValidation
@@ -38,10 +44,19 @@ internal object FamilySyncRuntime {
     fun trace(line: String) = familyEnvironment().trace(line)
 }
 
+/** R1b: the three account screens before sign-in. */
+enum class AuthMode { SIGN_IN, CREATE_ACCOUNT, RESET_PASSWORD }
+
+/** R1b: the pages of the family app once a family is open. */
+enum class FamilyPage { LIST, MEMBERS, INVITE, SETTINGS }
+
 sealed interface FamilyUi {
     data object Starting : FamilyUi
 
-    data class SignedOut(val busy: Boolean = false, val message: String? = null) : FamilyUi
+    data class SignedOut(val mode: AuthMode = AuthMode.SIGN_IN, val busy: Boolean = false, val message: String? = null) : FamilyUi
+
+    /** R1b: a display name is set once, before creating or joining a family (AC-2). */
+    data class NeedsName(val busy: Boolean = false, val message: String? = null) : FamilyUi
 
     data class Unverified(val email: String, val message: String? = null) : FamilyUi
 
@@ -50,7 +65,14 @@ sealed interface FamilyUi {
     data class InFamily(
         val screen: EngineScreen,
         val isOwner: Boolean,
-        val inviteCode: String? = null,
+        /** The open family's name, when the server reported it. */
+        val familyName: String? = null,
+        /** Every usable family of this account (the picker is shown only when there are two or more). */
+        val families: List<SessionFamily> = emptyList(),
+        val page: FamilyPage = FamilyPage.LIST,
+        val members: List<Member>? = null,
+        val invite: InviteIssued? = null,
+        val busy: Boolean = false,
         val message: String? = null,
     ) : FamilyUi
 
@@ -61,11 +83,17 @@ sealed interface FamilyUi {
 data class SignOutPrompt(val unsent: Int?)
 
 /**
- * BC-FAMILY-SYNC-01 Step 2: the family-sharing screen state. Signs in with email and password,
- * finds or creates a household with the Step 1 callables, and runs one [FamilySyncEngine] for it.
- * BC-PLAY-READY-01 R1a: shared by every build type; the build type's [FamilyEnvironment] decides
- * the backend (debug: the Emulator Suite). D-11: stores open only for the signed-in, verified
- * account ([VerifiedStoreGate]); sign-out is confirmed and purges this account's local copies.
+ * The family app's screen state (BC-FAMILY-SYNC-01 Step 2; BC-PLAY-READY-01 R1a: every build type,
+ * the build type's [FamilyEnvironment] decides the backend; R1b: the customer experience).
+ *
+ * R1b journey: sign in or create an account (with password reset) -> set a display name -> verify
+ * the email -> create a family or join one (typed, pasted or linked code; preview first, verified
+ * email at join) -> the shared list, with Members, Invite (owner), Settings and a family picker.
+ * The last family used is reopened on the next start (offline from its encrypted saved copy).
+ *
+ * D-11: stores open only for the signed-in, verified account ([VerifiedStoreGate]); sign-out is
+ * confirmed and purges this account's local copies. Only created when the environment is
+ * [FamilyEnvironment.configured] (FamilySyncActivity checks first, PL decision B2).
  */
 class FamilyViewModel(application: Application) : AndroidViewModel(application) {
     var ui: FamilyUi by mutableStateOf(FamilyUi.Starting)
@@ -75,8 +103,15 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
     var signOutPrompt: SignOutPrompt? by mutableStateOf(null)
         private set
 
+    /** R1b: joining a family (preview, verify, join), shown over the current screen when not Idle. */
+    var join: JoinState by mutableStateOf(JoinState.Idle)
+        private set
+
     /** The environment banner (empty in customer builds). */
     val banner: String = FamilyFirebase.environment.banner
+
+    /** R1b: this build's invite links, or null (release until R4: codes only). */
+    val inviteLinks: InviteLinks? = FamilyFirebase.environment.inviteLinkBase?.let(::InviteLinks)
 
     private val main = Handler(Looper.getMainLooper())
     private val mainExecutor = Executor { main.post(it) }
@@ -86,6 +121,13 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
     private val stores: FamilyStoreFactory = VerifiedStoreGate(EncryptedFamilyStore(application)) { uid ->
         auth.currentUser?.let { it.uid == uid && it.isEmailVerified } == true
     }
+    private val joinFlow = JoinFlow(
+        backend = backend,
+        links = inviteLinks,
+        isVerified = { auth.currentUser?.isEmailVerified == true },
+        newOpId = { UUID.randomUUID().toString() },
+        publish = ::onJoinState,
+    )
 
     private var engine: FamilySyncEngine? = null
     private var familyId: String? = null
@@ -93,10 +135,13 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
     private var isOwner = false
     private var visible = false
 
+    /** R1b: an invite link that arrived before the account could preview it (signed out or unnamed). */
+    private var pendingLink: String? = null
+
     /** Reused until the command succeeds, so a retry is the same operation (idempotency). */
     private var pendingCreateOpId: String? = null
     private var pendingInviteOpId: String? = null
-    private var pendingJoin: Pair<String, String>? = null
+    private var pendingProfile: Pair<String, String>? = null
 
     init {
         FamilySyncRuntime.trace("op=VM_CREATED")
@@ -119,40 +164,100 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
         if (available) engine?.onNetworkAvailable() else engine?.onNetworkLost()
     }
 
-    // ---- auth ----------------------------------------------------------------------------------
+    // ---- account -------------------------------------------------------------------------------
 
-    fun signUp(email: String, password: String) = authStep(email) {
+    fun showAuth(mode: AuthMode) {
+        ui = FamilyUi.SignedOut(mode)
+    }
+
+    fun signUp(email: String, password: String) = authStep(AuthMode.CREATE_ACCOUNT, email) {
         auth.createUserWithEmailAndPassword(email.trim(), password).addOnCompleteListener(mainExecutor) { t ->
             // Task.result throws on a failed task: check success first (offline sign-up must not crash).
             val user = if (t.isSuccessful) t.result?.user else null
             if (user == null) {
-                ui = FamilyUi.SignedOut(message = "Couldn't create the account: ${t.exception?.javaClass?.simpleName}")
+                ui = FamilyUi.SignedOut(AuthMode.CREATE_ACCOUNT, message = authMessage(t.exception))
                 return@addOnCompleteListener
             }
-            user.sendEmailVerification().addOnCompleteListener(mainExecutor) {
-                ui = FamilyUi.Unverified(email.trim(), "Verification email sent.")
-            }
+            user.sendEmailVerification().addOnCompleteListener(mainExecutor) { resume() }
         }
     }
 
-    fun signIn(email: String, password: String) = authStep(email) {
+    fun signIn(email: String, password: String) = authStep(AuthMode.SIGN_IN, email) {
         auth.signInWithEmailAndPassword(email.trim(), password).addOnCompleteListener(mainExecutor) { t ->
-            if (!t.isSuccessful) {
-                ui = FamilyUi.SignedOut(message = "Couldn't sign in: ${t.exception?.javaClass?.simpleName}")
-            } else {
-                resume()
-            }
+            if (!t.isSuccessful) ui = FamilyUi.SignedOut(AuthMode.SIGN_IN, message = authMessage(t.exception)) else resume()
         }
     }
 
-    private inline fun authStep(email: String, step: () -> Unit) {
+    /** Forgot password: the same answer whether or not the account exists (no account discovery). */
+    fun sendPasswordReset(email: String) = authStep(AuthMode.RESET_PASSWORD, email) {
+        auth.sendPasswordResetEmail(email.trim()).addOnCompleteListener(mainExecutor) { t ->
+            val offline = t.exception is FirebaseNetworkException
+            ui = FamilyUi.SignedOut(
+                if (offline) AuthMode.RESET_PASSWORD else AuthMode.SIGN_IN,
+                message = if (offline) UNREACHABLE else "If an account exists for that email, we sent a link to reset its password.",
+            )
+        }
+    }
+
+    private inline fun authStep(mode: AuthMode, email: String, step: () -> Unit) {
         if (email.isBlank()) {
-            ui = FamilyUi.SignedOut(message = "Enter an email address.")
+            ui = FamilyUi.SignedOut(mode, message = "Enter an email address.")
             return
         }
-        ui = FamilyUi.SignedOut(busy = true)
+        ui = FamilyUi.SignedOut(mode, busy = true)
         step()
     }
+
+    private fun authMessage(e: Exception?): String = when (e) {
+        is FirebaseAuthWeakPasswordException -> "Choose a longer password (at least 6 characters)."
+        is FirebaseAuthUserCollisionException -> "An account already uses that email. Sign in instead."
+        is FirebaseAuthInvalidCredentialsException, is FirebaseAuthInvalidUserException -> "The email or password isn't right."
+        is FirebaseNetworkException -> UNREACHABLE
+        else -> "Something went wrong. Try again."
+    }
+
+    /**
+     * R1b (AC-2): the display name other members see. Stored by `account.setProfile`; the same name
+     * is kept on this account's Auth profile so a fresh sign-in knows a name exists.
+     */
+    fun saveName(raw: String) {
+        val user = auth.currentUser ?: return resume()
+        val name = raw.trim()
+        if (!validDisplayName(name)) {
+            nameError("Use 1 to 50 characters, without line breaks or special characters.")
+            return
+        }
+        val pending = pendingProfile
+        val opId = if (pending != null && pending.first == name) pending.second else UUID.randomUUID().toString()
+        pendingProfile = name to opId
+        nameBusy()
+        backend.setProfile(opId, name) { r ->
+            when (r) {
+                is CallResult.Ok -> {
+                    pendingProfile = null
+                    user.updateProfile(UserProfileChangeRequest.Builder().setDisplayName(r.value).build())
+                        .addOnCompleteListener(mainExecutor) {
+                            val current = ui
+                            if (current is FamilyUi.InFamily) ui = current.copy(busy = false, message = "Name saved.") else resume()
+                        }
+                }
+                else -> nameError("Couldn't save the name: ${describe(r)}")
+            }
+        }
+    }
+
+    private fun nameBusy() {
+        val current = ui
+        ui = if (current is FamilyUi.InFamily) current.copy(busy = true, message = null) else FamilyUi.NeedsName(busy = true)
+    }
+
+    private fun nameError(message: String) {
+        val current = ui
+        ui = if (current is FamilyUi.InFamily) current.copy(busy = false, message = message) else FamilyUi.NeedsName(message = message)
+    }
+
+    /** The name this account last saved (Auth profile), for Settings. */
+    val currentName: String? get() = auth.currentUser?.displayName
 
     /** "I've verified": reload the user, then force a fresh ID token carrying email_verified. */
     fun checkVerified() {
@@ -160,16 +265,23 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
         user.reload().addOnCompleteListener(mainExecutor) {
             val fresh = auth.currentUser
             if (fresh == null || !fresh.isEmailVerified) {
-                ui = FamilyUi.Unverified(fresh?.email ?: "", "Not verified yet.")
+                if (join is JoinState.NeedsVerification) {
+                    joinFlow.confirmJoin() // stays NeedsVerification
+                } else {
+                    ui = FamilyUi.Unverified(fresh?.email ?: "", "Not verified yet. Open the link in the email first.")
+                }
                 return@addOnCompleteListener
             }
-            fresh.getIdToken(true).addOnCompleteListener(mainExecutor) { resume() }
+            fresh.getIdToken(true).addOnCompleteListener(mainExecutor) {
+                if (join is JoinState.NeedsVerification) joinFlow.confirmJoin() else resume()
+            }
         }
     }
 
     fun resendVerification() {
         auth.currentUser?.sendEmailVerification()?.addOnCompleteListener(mainExecutor) {
-            ui = FamilyUi.Unverified(auth.currentUser?.email ?: "", "Verification email sent again.")
+            val current = ui
+            if (current is FamilyUi.Unverified) ui = current.copy(message = "Verification email sent again.")
         }
     }
 
@@ -194,6 +306,8 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
      */
     fun confirmSignOut() {
         signOutPrompt = null
+        joinFlow.cancel()
+        pendingLink = null
         val uid = auth.currentUser?.uid
         if (uid == null) {
             closeEngine()
@@ -232,9 +346,14 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun finishSignOut(uid: String, outcomes: List<PurgeOutcome>) {
         val failed = outcomes.any { it == PurgeOutcome.FAILED }
+        val known = prefs.getStringSet(familiesKey(uid), emptySet()).orEmpty()
         prefs.edit {
             remove(lastFamilyKey(uid))
             remove(ownerKey(uid))
+            for (fid in known) {
+                remove(accessKey(uid, fid) + ":ro")
+                remove(accessKey(uid, fid) + ":until")
+            }
             if (!failed) remove(familiesKey(uid))
         }
         auth.signOut()
@@ -251,24 +370,35 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
         engine?.resetLocalCopy()
     }
 
-    // ---- household -----------------------------------------------------------------------------
+    // ---- families --------------------------------------------------------------------------
 
     private fun resume() {
         val user = auth.currentUser
         when {
             user == null -> ui = FamilyUi.SignedOut()
-            !user.isEmailVerified -> ui = FamilyUi.Unverified(user.email ?: "")
-            else -> resolveFamily(user.uid)
+            user.displayName.isNullOrBlank() -> ui = FamilyUi.NeedsName()
+            else -> {
+                pendingLink?.let { link ->
+                    pendingLink = null
+                    joinFlow.offerLink(link)
+                }
+                if (!user.isEmailVerified) {
+                    // AC-1: an invite can be previewed before verifying; creating or joining needs it.
+                    if (ui !is FamilyUi.Unverified) ui = FamilyUi.Unverified(user.email ?: "")
+                } else {
+                    resolveFamily(user.uid)
+                }
+            }
         }
     }
 
     /**
-     * Opens the family the server reports. Offline, it opens the family this user last used on this
-     * device, from its encrypted saved copy. A saved family the server no longer lists is still
-     * opened: the engine's session check confirms the loss of access and purges it.
+     * Opens the family this account used last (AC-6), else the first usable one. Offline, it opens
+     * the last family from its encrypted saved copy. A saved family the server no longer lists is
+     * still opened: the engine's session check confirms the loss of access and purges it.
      */
     private fun resolveFamily(uid: String) {
-        ui = FamilyUi.NoFamily(busy = true)
+        if (ui !is FamilyUi.InFamily) ui = FamilyUi.NoFamily(busy = true)
         val last = prefs.getString(lastFamilyKey(uid), null)
         backend.getSession { r ->
             when (r) {
@@ -276,13 +406,13 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
                     val usable = r.value.filter { it.accessMode != "NONE" }
                     val pick = usable.firstOrNull { it.familyId == last } ?: usable.firstOrNull()
                     when {
-                        last != null && usable.none { it.familyId == last } -> openFamily(uid, last, null, owner = false)
-                        pick != null -> openFamily(uid, pick.familyId, null, owner = pick.role == "OWNER")
+                        last != null && usable.none { it.familyId == last } -> openFamily(uid, last, null, owner = false, usable)
+                        pick != null -> openFamily(uid, pick.familyId, null, owner = pick.role == "OWNER", usable)
                         else -> ui = FamilyUi.NoFamily()
                     }
                 }
                 else -> if (last != null) {
-                    openFamily(uid, last, null, owner = prefs.getBoolean(ownerKey(uid), false))
+                    openFamily(uid, last, null, owner = prefs.getBoolean(ownerKey(uid), false), emptyList())
                 } else {
                     ui = FamilyUi.NoFamily(message = "Can't reach the service. Try again.")
                 }
@@ -292,55 +422,136 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
 
     fun retryResolve() = resume()
 
-    fun createHousehold() {
+    /** R1b: create a family with its name (the name is required in the app). */
+    fun createFamily(rawName: String) {
         val uid = auth.currentUser?.uid ?: return
+        val name = rawName.trim()
+        if (!validDisplayName(name)) {
+            ui = FamilyUi.NoFamily(message = "Give the family a name of 1 to 50 characters.")
+            return
+        }
         val opId = pendingCreateOpId ?: UUID.randomUUID().toString().also { pendingCreateOpId = it }
         ui = FamilyUi.NoFamily(busy = true)
-        backend.createFamily(opId) { r ->
+        backend.createFamily(opId, name) { r ->
             when (r) {
                 is CallResult.Ok -> {
                     pendingCreateOpId = null
-                    openFamily(uid, r.value.familyId, r.value.familyEpoch, owner = true)
+                    remember(uid, r.value.familyId)
+                    resolveFamily(uid)
                 }
-                else -> ui = FamilyUi.NoFamily(message = "Couldn't create the household: ${describe(r)}")
+                is CallResult.Rejected -> ui = FamilyUi.NoFamily(
+                    message = when (r.code) {
+                        "OWNER_ALREADY_HAS_FAMILY" -> "This account already owns a family."
+                        else -> "Couldn't create the family: ${describe(r)}"
+                    },
+                )
+                else -> ui = FamilyUi.NoFamily(message = "Couldn't create the family: ${describe(r)}")
             }
         }
     }
 
-    fun join(rawCode: String) {
+    /** Opens another family from the picker (AC-6). */
+    fun switchFamily(fid: String) {
         val uid = auth.currentUser?.uid ?: return
-        val code = rawCode.trim().uppercase()
-        val pending = pendingJoin
-        val opId = if (pending != null && pending.first == code) pending.second else UUID.randomUUID().toString()
-        pendingJoin = code to opId
-        ui = FamilyUi.NoFamily(busy = true)
-        backend.acceptInvite(opId, code) { r ->
-            when (r) {
-                is CallResult.Ok -> {
-                    pendingJoin = null
-                    openFamily(uid, r.value.familyId, r.value.familyEpoch, owner = false)
-                }
-                else -> ui = FamilyUi.NoFamily(message = "Couldn't join: ${describe(r)}")
+        val current = ui as? FamilyUi.InFamily ?: return
+        if (fid == familyId) return
+        val target = current.families.firstOrNull { it.familyId == fid } ?: return
+        openFamily(uid, fid, null, owner = target.role == "OWNER", current.families)
+    }
+
+    fun showPage(page: FamilyPage) {
+        val current = ui as? FamilyUi.InFamily ?: return
+        ui = current.copy(page = page, message = null)
+        when (page) {
+            FamilyPage.MEMBERS -> loadMembers()
+            FamilyPage.INVITE -> if (current.invite == null) createInvite()
+            else -> Unit
+        }
+    }
+
+    private fun loadMembers() {
+        val fid = familyId ?: return
+        backend.listMembers(fid) { r ->
+            val current = ui as? FamilyUi.InFamily ?: return@listMembers
+            if (familyId != fid) return@listMembers
+            ui = when (r) {
+                is CallResult.Ok -> current.copy(members = r.value, message = null)
+                else -> current.copy(message = "Couldn't load the members: ${describe(r)}")
             }
         }
     }
 
+    /** Owner only (the server refuses anyone else). A new, single-use code each time. */
     fun createInvite() {
         val fid = familyId ?: return
         val opId = pendingInviteOpId ?: UUID.randomUUID().toString().also { pendingInviteOpId = it }
+        (ui as? FamilyUi.InFamily)?.let { ui = it.copy(busy = true, invite = null, message = null) }
         backend.createInvite(opId, fid, familyEpoch) { r ->
             val current = ui as? FamilyUi.InFamily ?: return@createInvite
             ui = when (r) {
                 is CallResult.Ok -> {
                     pendingInviteOpId = null
-                    current.copy(inviteCode = r.value, message = null)
+                    current.copy(busy = false, invite = r.value, message = null)
                 }
-                else -> current.copy(message = "Couldn't create an invite: ${describe(r)}")
+                else -> current.copy(busy = false, message = "Couldn't create an invite: ${describe(r)}")
             }
         }
     }
 
-    private fun openFamily(uid: String, fid: String, epoch: Long?, owner: Boolean) {
+    /** The share text for an invite: the link when this build has one, and always the code. */
+    fun shareText(invite: InviteIssued): String {
+        val code = InviteCodes.format(invite.code)
+        val family = (ui as? FamilyUi.InFamily)?.familyName ?: "our family"
+        val link = inviteLinks?.linkFor(invite.code)
+        return buildString {
+            append("Join $family on Bailey's Cart.")
+            if (link != null) append(" Open this link on your phone: $link")
+            append(" Or enter this code in the app: $code. It works once and expires in 48 hours.")
+        }
+    }
+
+    // ---- joining (R1b) -----------------------------------------------------------------------
+
+    /** An invite link that opened the app. Previewed once the account can (never joined automatically). */
+    fun offerLink(link: String) {
+        val user = auth.currentUser
+        if (user == null || user.displayName.isNullOrBlank()) {
+            pendingLink = link
+            if (user == null) ui = FamilyUi.SignedOut(message = "Sign in or create an account to see your invitation.")
+            return
+        }
+        joinFlow.offerLink(link)
+    }
+
+    fun offerCode(raw: String) = joinFlow.offerCode(raw)
+
+    /** The Paste button: [read] reads the clipboard, only now (never without a tap). */
+    fun pasteCode(read: () -> String?) = joinFlow.pasteTapped(read)
+
+    fun confirmJoin() = joinFlow.confirmJoin()
+
+    fun cancelJoin() = joinFlow.cancel()
+
+    private fun onJoinState(state: JoinState) {
+        join = state
+        if (state is JoinState.Joined) {
+            val uid = auth.currentUser?.uid ?: return
+            remember(uid, state.family.familyId)
+            joinFlow.cancel()
+            resolveFamily(uid)
+        }
+    }
+
+    // ---- open family -------------------------------------------------------------------------
+
+    private fun remember(uid: String, fid: String) {
+        prefs.edit {
+            putString(lastFamilyKey(uid), fid)
+            putStringSet(familiesKey(uid), prefs.getStringSet(familiesKey(uid), emptySet()).orEmpty() + fid)
+        }
+    }
+
+    private fun openFamily(uid: String, fid: String, epoch: Long?, owner: Boolean, families: List<SessionFamily>) {
         closeEngine()
         familyId = fid
         familyEpoch = epoch ?: 1
@@ -350,7 +561,8 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
             putBoolean(ownerKey(uid), owner)
             putStringSet(familiesKey(uid), prefs.getStringSet(familiesKey(uid), emptySet()).orEmpty() + fid)
         }
-        ui = FamilyUi.InFamily(EngineScreen.Opening, owner)
+        val name = families.firstOrNull { it.familyId == fid }?.displayName
+        ui = FamilyUi.InFamily(EngineScreen.Opening, owner, familyName = name, families = families)
         val e = FamilySyncEngine(
             uid = uid,
             familyId = fid,
@@ -363,6 +575,8 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
             clock = System::currentTimeMillis,
             publish = { screen -> main.post { onEngineScreen(uid, screen) } },
             trace = FamilySyncRuntime::trace,
+            initialAccess = loadAccess(uid, fid),
+            onAccess = { state -> saveAccess(uid, fid, state) },
         )
         engine = e
         e.start()
@@ -380,15 +594,15 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
             ui = FamilyUi.Revoked(screen.unsent, screen.outcome)
             return
         }
-        val current = ui as? FamilyUi.InFamily
-        ui = FamilyUi.InFamily(screen, isOwner, current?.inviteCode, current?.message)
+        val current = ui as? FamilyUi.InFamily ?: return
+        ui = current.copy(screen = screen)
     }
 
     fun acknowledgeRevoked() = resume()
 
     // ---- list ----------------------------------------------------------------------------------
 
-    /** Returns an error message, or null when the item was queued. */
+    /** Returns an error message, or null when the item was queued (or refused as read-only, shown by the engine). */
     fun add(raw: String): String? = when (val v = ItemName.validate(raw)) {
         is NameValidation.Valid -> {
             engine?.add(v.name)
@@ -416,6 +630,22 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
         closeEngine()
     }
 
+    /** R1b: the last confirmed access for (account, family), so edits stay refused offline after a restart. */
+    private fun loadAccess(uid: String, fid: String): AccessState {
+        val key = accessKey(uid, fid)
+        if (!prefs.contains("$key:ro")) return AccessState.UNKNOWN
+        val until = prefs.getLong("$key:until", -1L).takeIf { it >= 0 }
+        return AccessState(prefs.getBoolean("$key:ro", false), until)
+    }
+
+    private fun saveAccess(uid: String, fid: String, state: AccessState) {
+        val key = accessKey(uid, fid)
+        prefs.edit {
+            putBoolean("$key:ro", state.readOnly)
+            if (state.writableUntilMillis != null) putLong("$key:until", state.writableUntilMillis) else remove("$key:until")
+        }
+    }
+
     private fun describe(r: CallResult<*>): String = when (r) {
         is CallResult.Ok -> "OK"
         is CallResult.Rejected -> r.code
@@ -425,6 +655,13 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
 
     private companion object {
         const val PREFS = "bc_family"
+        const val UNREACHABLE = "Can't reach the service. Check your connection and try again."
+
+        /** The client copy of the server's PL-5 rule (the server decides). */
+        private val FORBIDDEN = Regex("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Cs}]")
+
+        fun validDisplayName(name: String): Boolean =
+            name.isNotEmpty() && name.codePointCount(0, name.length) <= 50 && !FORBIDDEN.containsMatchIn(name)
 
         /** The family ID only (no list data): which saved store to open while offline. */
         fun lastFamilyKey(uid: String) = "lastFamily:" + EncryptedFamilyStore.accountPrefsKey(uid)
@@ -433,5 +670,8 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
 
         /** Every family store this account opened on this device: all are purged at sign-out (D11-3). */
         fun familiesKey(uid: String) = "families:" + EncryptedFamilyStore.accountPrefsKey(uid)
+
+        /** R1b: per (account, family); neither raw identifier appears in the key. */
+        fun accessKey(uid: String, fid: String) = "access:" + EncryptedFamilyStore.accountPrefsKey("$uid|$fid")
     }
 }

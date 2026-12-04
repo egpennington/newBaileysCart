@@ -30,6 +30,12 @@ internal object HostedEnvironment : FamilyEnvironment {
 
     override val appCheckRequired: Boolean = true
 
+    /** R1b (B2): false until R4 sets [config]; the app then shows "service unavailable" and makes no call. */
+    override val configured: Boolean get() = config != null
+
+    /** No invite links until the hosted domain and its fallback page exist (R4). Codes still work. */
+    override val inviteLinkBase: String? = null
+
     private fun configured(): HostedConfig = config ?: throw EnvironmentUnavailableException(NOT_CONFIGURED)
 
     override fun firebaseOptions(): FirebaseOptions {

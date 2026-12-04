@@ -37,19 +37,63 @@ class CallableBackend(context: Context, private val callbacks: Executor) : Famil
             (data["joinedFamilies"] as? List<*>).orEmpty().mapNotNull { f ->
                 val m = f as? Map<*, *> ?: return@mapNotNull null
                 val id = m["familyId"] as? String ?: return@mapNotNull null
-                SessionFamily(id, m["role"] as? String ?: "", m["accessMode"] as? String ?: "NONE")
+                SessionFamily(
+                    familyId = id,
+                    role = m["role"] as? String ?: "",
+                    accessMode = m["accessMode"] as? String ?: "NONE",
+                    displayName = m["displayName"] as? String,
+                    trialEndsAtMillis = (m["trialEndsAt"] as? String)?.let(::instantMillis),
+                )
             }
         }
 
-    override fun createFamily(opId: String, done: (CallResult<FamilyRef>) -> Unit) =
-        call("familiesCreate", mapOf("apiVersion" to API_VERSION, "opId" to opId, "payload" to emptyMap<String, Any>()), done, ::familyRef)
+    override fun createFamily(opId: String, displayName: String?, done: (CallResult<FamilyRef>) -> Unit) =
+        call(
+            "familiesCreate",
+            mapOf(
+                "apiVersion" to API_VERSION,
+                "opId" to opId,
+                "payload" to (if (displayName != null) mapOf("displayName" to displayName) else emptyMap<String, Any>()),
+            ),
+            done,
+            ::familyRef,
+        )
 
-    override fun createInvite(opId: String, familyId: String, familyEpoch: Long, done: (CallResult<String>) -> Unit) =
+    override fun createInvite(opId: String, familyId: String, familyEpoch: Long, done: (CallResult<InviteIssued>) -> Unit) =
         call(
             "invitesCreate",
             mapOf("apiVersion" to API_VERSION, "opId" to opId, "familyId" to familyId, "familyEpoch" to familyEpoch),
             done,
-        ) { data -> data["code"] as? String ?: throw IllegalStateException("no invite code") }
+        ) { data ->
+            InviteIssued(
+                code = data["code"] as? String ?: throw IllegalStateException("no invite code"),
+                expiresAtMillis = (data["expiresAt"] as? String)?.let(::instantMillis),
+            )
+        }
+
+    override fun setProfile(opId: String, displayName: String, done: (CallResult<String>) -> Unit) =
+        call(
+            "accountSetProfile",
+            mapOf("apiVersion" to API_VERSION, "opId" to opId, "payload" to mapOf("displayName" to displayName)),
+            done,
+        ) { data -> data["displayName"] as? String ?: throw IllegalStateException("no displayName") }
+
+    override fun listMembers(familyId: String, done: (CallResult<List<Member>>) -> Unit) =
+        call("membersList", mapOf("apiVersion" to API_VERSION, "familyId" to familyId), done) { data ->
+            (data["members"] as? List<*>).orEmpty().mapNotNull { row ->
+                val m = row as? Map<*, *> ?: return@mapNotNull null
+                Member(m["displayName"] as? String, m["role"] as? String ?: return@mapNotNull null, m["isSelf"] == true)
+            }
+        }
+
+    override fun previewInvite(code: String, done: (CallResult<InvitePreview>) -> Unit) =
+        call("invitesPreview", mapOf("apiVersion" to API_VERSION, "code" to code), done) { data ->
+            InvitePreview(
+                familyName = data["familyName"] as? String,
+                inviterName = data["inviterName"] as? String,
+                expiresAtMillis = (data["expiresAt"] as? String)?.let(::instantMillis),
+            )
+        }
 
     override fun acceptInvite(opId: String, code: String, done: (CallResult<FamilyRef>) -> Unit) =
         call("invitesAccept", mapOf("apiVersion" to API_VERSION, "opId" to opId, "code" to code), done, ::familyRef)
@@ -252,4 +296,11 @@ class FirestoreListHub(context: Context, private val callbacks: Executor) : List
         val rev = d.getLong("rev") ?: return null
         ServerItem(id, name, category, rev, checked = checked)
     }
+}
+
+/** RFC 3339 instant (as the backend formats it) to epoch millis; null when unparseable (fail closed: no trial end known). */
+internal fun instantMillis(text: String): Long? = try {
+    java.time.Instant.parse(text).toEpochMilli()
+} catch (_: java.time.format.DateTimeParseException) {
+    null
 }

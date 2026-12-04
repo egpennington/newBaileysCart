@@ -31,4 +31,6 @@ export const paths = {
   familyListItems: (familyId: string) => `families/${familyId}/listItems`,
   familyListMeta: (familyId: string) => `families/${familyId}/listMeta/current`,
   invite: (codeHash: string) => `invites/${codeHash}`,
+  /** R1b: the invites.preview rate-limit record for one caller (server-only; rules deny all). */
+  invitePreviewThrottle: (uid: string) => `invitePreviewThrottles/${uid}`,
 } as const;

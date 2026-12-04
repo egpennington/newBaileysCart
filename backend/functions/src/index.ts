@@ -26,12 +26,15 @@ import { selectBillingProvider } from "./billing/selectProvider.js";
 import { runCallable } from "./callable/adapter.js";
 import { callableOptions } from "./callable/appCheck.js";
 import { accountGetSessionHandler } from "./commands/accountGetSession.js";
+import { accountSetProfileHandler } from "./commands/accountSetProfile.js";
 import { familiesCloseHandler } from "./commands/familiesClose.js";
 import { familiesCreateHandler } from "./commands/familiesCreate.js";
 import { familiesGetClosureStatusHandler } from "./commands/familiesGetClosureStatus.js";
 import { familiesPrepareLifecycleConfirmationHandler } from "./commands/familiesPrepareLifecycleConfirmation.js";
 import { familiesRestoreHandler } from "./commands/familiesRestore.js";
 import { familiesWaiveRecoveryHandler } from "./commands/familiesWaiveRecovery.js";
+import { invitesPreviewHandler } from "./commands/invitesPreview.js";
+import { membersListHandler } from "./commands/membersList.js";
 import {
   invitesAcceptHandler,
   invitesCreateHandler,
@@ -103,3 +106,12 @@ export const itemsDelete = onCall(CALLABLE, (request) => runCallable("items.dele
 export const itemsUndoDelete = onCall(CALLABLE, (request) =>
   runCallable("items.undoDelete", request, undoDeleteItem),
 );
+
+// BC-PLAY-READY-01 R1b (A3-PLAY subset, PL-approved 2026-12-03). App Check as for every callable.
+const setProfile = accountSetProfileHandler(syncDeps);
+const listMembers = membersListHandler(syncDeps);
+const previewInvite = invitesPreviewHandler(syncDeps);
+
+export const accountSetProfile = onCall(CALLABLE, (request) => runCallable("account.setProfile", request, setProfile));
+export const membersList = onCall(CALLABLE, (request) => runCallable("members.list", request, listMembers));
+export const invitesPreview = onCall(CALLABLE, (request) => runCallable("invites.preview", request, previewInvite));

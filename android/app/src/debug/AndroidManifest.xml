@@ -1,15 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- BC-FAMILY-SYNC-01 Step 2 / BC-PLAY-READY-01 R1a: DEBUG ONLY. The family app's launcher for the
-         local Firebase Emulator Suite. The permissions and the network security config are in the
-         main manifest; the debug res/xml/network_security_config.xml overrides the strict main one
-         to allow cleartext to 10.0.2.2 only. Release builds have no launcher for this activity. -->
+    <!-- DEBUG ONLY. The permissions and the network security config are in the main manifest; the
+         debug res/xml/network_security_config.xml overrides the strict main one to allow cleartext
+         to 10.0.2.2 only. -->
     <application>
+        <!-- BC-PLAY-READY-01 R1b (PL decision B1): emulator-only invite links,
+             https://join.baileyscart.invalid/join#<code>. `.invalid` is a reserved top-level domain,
+             so no real site can serve it: autoVerify is explicitly false (Android 12+ then opens the
+             link in the app only after the user approves the domain for it, or for an intent aimed
+             at this package, which is how the emulator runs test it). Android matches on scheme,
+             host and path; the code travels in the fragment. Release has no such filter (R4). -->
         <activity
             android:name=".family.FamilySyncActivity"
+            android:exported="true">
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="join.baileyscart.invalid" android:path="/join" />
+            </intent-filter>
+        </activity>
+
+        <!-- The BC-UI-S1 LOCAL DEMO (fictional data, this device only) keeps its own debug launcher. -->
+        <activity
+            android:name=".MainActivity"
             android:exported="true"
-            android:label="@string/family_app_name">
+            android:label="@string/demo_launcher_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
