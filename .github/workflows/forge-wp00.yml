@@ -337,12 +337,12 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       # Audit the FULL tree (dev included) and evaluate it. Blocks on every HIGH/CRITICAL finding
-      # except the BC-SEC-NPM-DEC02 pinned exception (18 tar@7.5.24 HIGH advisories, firebase-tools
+      # except the BC-SEC-NPM-DEC03 pinned exception (19 tar@7.5.24 HIGH advisories, firebase-tools
       # development tree only, until 2027-01-15T00:00:00Z). A missing or malformed report fails.
       # These two steps are pinned by scripts/check-osv-exceptions.mjs.
       - name: npm audit (full tree, JSON evidence)
         run: npm audit --json > "$RUNNER_TEMP/npm-audit.json" || true
-      - name: Evaluate npm audit (BC-SEC-NPM-DEC02 pinned exception)
+      - name: Evaluate npm audit (BC-SEC-NPM-DEC03 pinned exception)
         run: node ../../scripts/check-npm-audit.mjs "$RUNNER_TEMP/npm-audit.json" package-lock.json
       - name: Upload npm audit evidence
         if: always()
