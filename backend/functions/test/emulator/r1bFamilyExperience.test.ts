@@ -129,8 +129,9 @@ describe("members.list", () => {
   test("a member sees every ACTIVE member's name and role, owner first, and which row is theirs", async () => {
     const res = await listMembers(verified(JOE), { apiVersion: V, familyId: F });
     assert.deepEqual(res.data.members, [
-      { displayName: "Mom", role: "OWNER", isSelf: false },
-      { displayName: "Joe", role: "MEMBER", isSelf: true },
+      // R2: memberRef is null for a member caller (only the owner gets references).
+      { displayName: "Mom", role: "OWNER", isSelf: false, memberRef: null },
+      { displayName: "Joe", role: "MEMBER", isSelf: true, memberRef: null },
     ]);
   });
 
@@ -138,7 +139,7 @@ describe("members.list", () => {
     const json = JSON.stringify(await listMembers(verified(MOM), { apiVersion: V, familyId: F }));
     for (const secret of [MOM, JOE, F]) assert.ok(!json.includes(secret), "identifier disclosed");
     assert.ok(!json.includes("@"), "email-like value disclosed");
-    for (const m of (JSON.parse(json) as { data: { members: object[] } }).data.members) assert.deepEqual(Object.keys(m).sort(), ["displayName", "isSelf", "role"]);
+    for (const m of (JSON.parse(json) as { data: { members: object[] } }).data.members) assert.deepEqual(Object.keys(m).sort(), ["displayName", "isSelf", "memberRef", "role"]); // R2 adds the opaque memberRef
   });
 
   test("a third household (not a member) and an unknown family get the same NOT_FOUND", async () => {
@@ -155,7 +156,7 @@ describe("members.list", () => {
     const H = await family(uniqueUid("r1b-noname"), "No Names");
     const owner = (await db.doc(`families/${H}`).get()).get("ownerUid") as string;
     const res = await listMembers(verified(owner), { apiVersion: V, familyId: H });
-    assert.deepEqual(res.data.members, [{ displayName: null, role: "OWNER", isSelf: true }]);
+    assert.deepEqual(res.data.members, [{ displayName: null, role: "OWNER", isSelf: true, memberRef: null }]);
   });
 
   test("a revoked member is refused", async () => {
@@ -252,6 +253,6 @@ describe("invites.preview", () => {
 
   test("Cara's own family is untouched by everything above (third household isolation)", async () => {
     const res = await listMembers(verified(CARA), { apiVersion: V, familyId: G });
-    assert.deepEqual(res.data.members, [{ displayName: null, role: "OWNER", isSelf: true }]);
+    assert.deepEqual(res.data.members, [{ displayName: null, role: "OWNER", isSelf: true, memberRef: null }]);
   });
 });
