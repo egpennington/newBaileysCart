@@ -1,0 +1,33 @@
+# New in BC-PLAY-READY-01 R2 (PL authorization 2026-12-04; A3-PLAY R2 amendment).
+id: PL-PP-WP03-55
+name: "R2 membership exits: members.leave (non-owners, any family state, read-only trial allowed) and members.remove (owner only, opaque memberRef, never the owner) revoke server access at commit, change only the target family, and never expose a uid"
+feature: "backend/functions/src/commands/membersLeave.ts, membersRemove.ts, membersList.ts (memberRef); domain/memberRef.ts; contract/validate.ts; firestore.rules (unchanged); docs/specs/BC-PLAY-READY-01_A3-PLAY_R2_CONTRACT_AMENDMENT.md"
+suite: PS-ACCESS-ISOLATION
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "BC-PLAY-READY-01 R2 (local Emulator Suite only)"
+slice_coverage: "PARTIAL. Handlers against the Firestore emulator, rules against the Firestore emulator, the callable wire against the Functions emulator, and unit tests. Hosted deployment is R4."
+preconditions:
+  - "R2 tree"
+steps:
+  - "Unit: r2Contract.test.ts (request shapes, memberRef properties)"
+  - "Emulator: r2FamilyAccount.test.ts 'members.leave' and 'members.remove (opaque memberRef)'"
+  - "Rules: familyRead.test.ts R2 cases (LEFT, REMOVED, deleted account, DELETION_PENDING family)"
+  - "Wire: e2e/familySync.test.ts 'R2 callables over the wire'"
+  - "Negative controls NC-150..NC-155"
+expected:
+  - "Leave: REVOKED/LEFT on both edges in one transaction; owner gets OWNER_CANNOT_LEAVE; other families unchanged; allowed in a read-only trial"
+  - "Remove: owner only (OWNER_REQUIRED), CANNOT_REMOVE_OWNER, MEMBER_NOT_FOUND for unknown, stale or re-joined references; allowed in a read-only trial"
+  - "members.list: memberRef only for the owner, on MEMBER rows; no uid in any answer"
+  - "Rules: every ended membership is denied the list at once"
+evidence:
+  - "C:/dev/bc-r2-evidence/backend/ (unit, emulator, rules and wire logs)"
+  - "C:/dev/bc-r2-evidence/nc/NC-150..NC-155.json (all CAUGHT; superseded INVALID attempts kept)"
+depths:
+  D1: "local PASS"
+  D2: "local PASS (emulator and rules)"
+  D3: "local PASS (two-emulator journey J5)"
+  D4: "NOT_RUN (GAI)"
+status: "PARTIAL: local D1-D3 PASS; FORGE and GAI D4 pending"

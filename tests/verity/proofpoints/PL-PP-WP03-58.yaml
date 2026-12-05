@@ -1,0 +1,28 @@
+# New in BC-PLAY-READY-01 R2 (PL authorization 2026-12-04).
+id: PL-PP-WP03-58
+name: "R2 on two Android emulators: the owner removes a member whose phone is offline (purged at reconnection, offline edit never sent); a member leaves; a member deletes their account (family and shared items stay); the owner deletes their account (the family closes for everyone, the remaining member's phone shows the closure and purges)"
+feature: "The debug app (FamilySyncActivity) on two AVDs against the local Firebase Emulator Suite; harness C:/dev/bc-r2-evidence/scripts/r2_journey.py"
+suite: PS-CORE-LIST
+risk: high
+owner: CODI
+independent_reviewer: GAI
+level: e2e
+slice: "BC-PLAY-READY-01 R2 (local Emulator Suite only)"
+slice_coverage: "PARTIAL. Two emulators, debug build. Hosted Firebase, real accounts and physical phones are later milestones."
+preconditions:
+  - "R2 debug APK; Firebase Emulator Suite (auth, firestore, functions) on 127.0.0.1; AVDs emulator-5554 (Mom) and emulator-5556 (Joe, then Cara)"
+steps:
+  - "J5a: Joe's phone offline adds Eggs; Mom removes Joe (confirmation text); Joe reconnects"
+  - "J5b: Joe rejoins with a new invite and leaves from Settings"
+  - "J6a: Joe rejoins, adds Bread, deletes his account with his password"
+  - "J6b: Cara joins on the second phone; Mom deletes her account; Cara's phone learns of the closure"
+expected:
+  - "Every journey check in result.json true (37/37 in run3, the run of record)"
+evidence:
+  - "C:/dev/bc-r2-evidence/j5-j6/result.json (= run3/result.json) and run3/harness.log; RUNS.md records run1 (FAIL: app bug, the removal message was cleared by the members reload; fixed) and run2 (PASS before a wording fix)"
+depths:
+  D1: "not applicable"
+  D2: "not applicable"
+  D3: "local PASS (two emulators, 37/37)"
+  D4: "NOT_RUN (GAI)"
+status: "PARTIAL: local D3 PASS; FORGE and GAI D4 pending"

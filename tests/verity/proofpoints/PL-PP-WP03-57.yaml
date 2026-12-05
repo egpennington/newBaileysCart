@@ -1,0 +1,32 @@
+# New in BC-PLAY-READY-01 R2 (PL authorization 2026-12-04).
+id: PL-PP-WP03-57
+name: "R2 device side: a leave or account deletion purges this phone's encrypted copies key first only after the server decided; a removed or closed family is purged at the next server contact, including after offline edits, which are never sent; the message tells a closed family from a lost membership"
+feature: "android/app/src/main/kotlin/com/penningtonlabs/baileyscart/family/FamilyExit.kt, FamilySyncEngine.kt (RevokeReason, discardAfterLeave), FamilyViewModel.kt, FamilyScreens.kt, FirebaseAdapters.kt (AccountBackend)"
+suite: PS-STORAGE-LOCAL
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "BC-PLAY-READY-01 R2 (debug build on emulators)"
+slice_coverage: "PARTIAL. JVM tests with fakes, and the two-emulator journey with the real SQLCipher store. Hardware Keystore on a physical device is not verified."
+preconditions:
+  - "R2 tree"
+steps:
+  - "JVM: FamilyExitTest (6), FamilySyncEngineTest revocation-reason and removed-while-offline tests"
+  - "Two-emulator journey J5a (removed while offline), J5b (leave), J6a/J6b (delete)"
+  - "Negative controls NC-156, NC-161"
+expected:
+  - "Leave purges only after members.leave succeeded (or NOT_FOUND / MEMBERSHIP_REVOKED); offline or refused changes nothing; retries reuse the opId"
+  - "Delete purges every local family copy only after account.delete succeeded"
+  - "Access NONE gives FAMILY_CLOSED; not listed gives NO_LONGER_MEMBER; both purge"
+  - "Edits made offline after removal are never sent; the saved list and queue are gone after reconnection"
+evidence:
+  - "C:/dev/bc-r2-evidence/android-test-counts.txt"
+  - "C:/dev/bc-r2-evidence/j5-j6/result.json"
+  - "C:/dev/bc-r2-evidence/nc/NC-156.json, NC-161.json"
+depths:
+  D1: "local PASS (JVM)"
+  D2: "not applicable"
+  D3: "local PASS (two emulators)"
+  D4: "NOT_RUN (GAI)"
+status: "PARTIAL: local D1 and D3 PASS; FORGE and GAI D4 pending; physical device NOT VERIFIED"

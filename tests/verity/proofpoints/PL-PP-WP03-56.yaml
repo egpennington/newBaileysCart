@@ -1,0 +1,36 @@
+# New in BC-PLAY-READY-01 R2 (PL authorization 2026-12-04; decisions R-1..R-4).
+id: PL-PP-WP03-56
+name: "R2 account deletion and content purge: recent sign-in required; server-side revocation (memberships, owner close and waive into DELETION_PENDING, durable record) commits before any cleanup; cleanup is idempotent and finished by the worker without the user signing in, through failures before and after Auth deletion; shared items stay with attribution removed; the purge leaves only a minimal redacted lifecycle record and refuses any family not DELETION_PENDING; retries are bounded and overdue work is reported"
+feature: "backend/functions/src/commands/accountDelete.ts; persistence/accountDeletion.ts; workers/deletionWorkers.ts; persistence/lifecycleStore.ts (writeReleaseMilestone enqueues the purge); deleted-account guard in families.create, invites.accept, account.setProfile, invites.preview; backend/firestore.indexes.json"
+suite: PS-RETENTION
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "BC-PLAY-READY-01 R2 (local Emulator Suite only)"
+slice_coverage: "PARTIAL. Handlers and workers against the Firestore and Auth emulators, the callable wire against the Functions emulator. Worker scheduling, the hosted 24-hour target and the public deletion page are R4; the 24-hour target is not a verified guarantee."
+preconditions:
+  - "R2 tree"
+steps:
+  - "Unit: r2Contract.test.ts (record shape, targets, Auth port)"
+  - "Emulator: r2FamilyAccount.test.ts 'account.delete' and 'content purge worker' (failure injection before and after Auth deletion, retry exhaustion, billing block, guard window)"
+  - "Wire: e2e/familySync.test.ts 'account.delete' over the callable"
+  - "Negative controls NC-157..NC-160"
+expected:
+  - "A sign-in older than 5 minutes, or none: RECENT_SIGN_IN_REQUIRED, nothing changed"
+  - "Member deletion: memberships revoked, every server reference to the uid gone, Auth user deleted, families intact, shared items kept with createdBy null"
+  - "Owner deletion: family DELETION_PENDING and members denied before any cleanup; purge job PENDING with a 24-hour target"
+  - "Failure before Auth deletion: Auth user disabled not deleted, record PENDING with the uid; the worker completes after backoff"
+  - "Failure after Auth deletion: the worker completes from the record alone; COMPLETED record holds no uid or family list"
+  - "Eight failures: FAILED_REVIEW, listed as overdue, no uid in any log"
+  - "Billing obligation: ACCOUNT_DELETION_BLOCKED, nothing changed"
+  - "Purge: subcollections, invites and tokens deleted; minimal redacted family record; a non-DELETION_PENDING family is refused"
+evidence:
+  - "C:/dev/bc-r2-evidence/backend/ (unit, emulator and wire logs)"
+  - "C:/dev/bc-r2-evidence/nc/NC-157..NC-160.json (all CAUGHT; superseded INVALID attempts kept)"
+depths:
+  D1: "local PASS"
+  D2: "local PASS (emulator)"
+  D3: "local PASS (two-emulator journey J6)"
+  D4: "NOT_RUN (GAI)"
+status: "PARTIAL: local D1-D3 PASS; FORGE and GAI D4 pending"
