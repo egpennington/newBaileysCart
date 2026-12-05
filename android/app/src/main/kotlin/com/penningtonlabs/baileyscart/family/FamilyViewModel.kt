@@ -463,12 +463,13 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
             val current = ui as? FamilyUi.InFamily ?: return@removeMember
             if (familyId != fid) return@removeMember
             val who = member.displayName ?: "The member"
-            ui = when (r) {
-                is CallResult.Ok -> current.copy(busy = false, message = "$who was removed from the family.")
-                is CallResult.Rejected -> current.copy(busy = false, message = if (r.code == "MEMBER_NOT_FOUND") "$who is no longer a member." else "Couldn't remove $who: ${r.code}")
-                else -> current.copy(busy = false, message = "Couldn't remove $who: ${describe(r)}")
+            val outcome = when (r) {
+                is CallResult.Ok -> "$who was removed from the family."
+                is CallResult.Rejected -> if (r.code == "MEMBER_NOT_FOUND") "$who is no longer a member." else "Couldn't remove $who: ${r.code}"
+                else -> "Couldn't remove $who: ${describe(r)}"
             }
-            loadMembers()
+            ui = current.copy(busy = false, message = outcome)
+            loadMembers(then = outcome)
         }
     }
 
@@ -640,13 +641,14 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun loadMembers() {
+    /** [then] is shown once the refreshed list arrives (R2: the outcome of a removal survives the reload). */
+    private fun loadMembers(then: String? = null) {
         val fid = familyId ?: return
         backend.listMembers(fid) { r ->
             val current = ui as? FamilyUi.InFamily ?: return@listMembers
             if (familyId != fid) return@listMembers
             ui = when (r) {
-                is CallResult.Ok -> current.copy(members = r.value, message = null)
+                is CallResult.Ok -> current.copy(members = r.value, busy = false, message = then)
                 else -> current.copy(message = "Couldn't load the members: ${describe(r)}")
             }
         }

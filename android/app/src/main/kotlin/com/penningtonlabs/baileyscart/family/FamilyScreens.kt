@@ -529,7 +529,7 @@ private fun LeaveDialog(prompt: LeavePrompt, vm: FamilyViewModel) {
         title = { Text("Leave $family?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("You'll lose access to $family's list. $unsent The copy on this phone will be removed. You can join again only with a new invite.", modifier = Modifier.testTag("leave_detail"))
+                Text(listOf("You'll lose access to $family and its list.", unsent, "The copy on this phone will be removed. You can join again only with a new invite.").filter { it.isNotEmpty() }.joinToString(" "), modifier = Modifier.testTag("leave_detail"))
                 Message(prompt.message)
             }
         },
