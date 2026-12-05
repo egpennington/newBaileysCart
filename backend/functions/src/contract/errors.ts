@@ -42,7 +42,13 @@ export type DomainErrorCode =
   | "UNDO_CONFLICT"
   | "INVITE_INVALID"
   | "ALREADY_MEMBER"
-  | "FAMILY_FULL";
+  | "FAMILY_FULL"
+  // BC-PLAY-READY-01 R2 (A3-PLAY R2 amendment).
+  | "OWNER_CANNOT_LEAVE"
+  | "MEMBER_NOT_FOUND"
+  | "CANNOT_REMOVE_OWNER"
+  | "RECENT_SIGN_IN_REQUIRED"
+  | "ACCOUNT_DELETION_BLOCKED";
 
 interface ErrorSpec {
   readonly canonical: FunctionsErrorCode;
@@ -131,6 +137,15 @@ export const ERROR_SPECS: Readonly<Record<DomainErrorCode, ErrorSpec>> = {
   ALREADY_MEMBER: { canonical: "failed-precondition", retryable: false, message: "Already a family member." },
   // API v0.4 invites.accept: capacity max six (subject to billing).
   FAMILY_FULL: { canonical: "failed-precondition", retryable: false, message: "Family is full." },
+  // R2 members.leave: the owner ends a family only by deleting their account (or families.close).
+  OWNER_CANNOT_LEAVE: { canonical: "failed-precondition", retryable: false, message: "The owner cannot leave the family." },
+  // R2 members.remove: the memberRef names no ACTIVE member of this family (the owner already sees the list).
+  MEMBER_NOT_FOUND: { canonical: "not-found", retryable: false, message: "Member not found." },
+  CANNOT_REMOVE_OWNER: { canonical: "failed-precondition", retryable: false, message: "The owner cannot be removed." },
+  // R2 account.delete: the ID token must come from a sign-in within the last 5 minutes.
+  RECENT_SIGN_IN_REQUIRED: { canonical: "failed-precondition", retryable: false, message: "Sign in again to continue." },
+  // R2 account.delete: an owned family has a paid or unresolved billing obligation; nothing was changed.
+  ACCOUNT_DELETION_BLOCKED: { canonical: "failed-precondition", retryable: false, message: "Account deletion is blocked." },
 };
 
 export class DomainError extends Error {

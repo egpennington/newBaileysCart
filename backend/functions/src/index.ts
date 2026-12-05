@@ -19,6 +19,7 @@
  * Android client attaches Play Integrity tokens in hosted builds. Nothing is deployed.
  */
 import { initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { onCall } from "firebase-functions/v2/https";
 import type { BillingProvider } from "./billing/provider.js";
@@ -35,6 +36,10 @@ import { familiesRestoreHandler } from "./commands/familiesRestore.js";
 import { familiesWaiveRecoveryHandler } from "./commands/familiesWaiveRecovery.js";
 import { invitesPreviewHandler } from "./commands/invitesPreview.js";
 import { membersListHandler } from "./commands/membersList.js";
+import { membersLeaveHandler } from "./commands/membersLeave.js";
+import { membersRemoveHandler } from "./commands/membersRemove.js";
+import { accountDeleteHandler } from "./commands/accountDelete.js";
+import { firebaseAuthPort } from "./persistence/accountDeletion.js";
 import {
   invitesAcceptHandler,
   invitesCreateHandler,
@@ -115,3 +120,14 @@ const previewInvite = invitesPreviewHandler(syncDeps);
 export const accountSetProfile = onCall(CALLABLE, (request) => runCallable("account.setProfile", request, setProfile));
 export const membersList = onCall(CALLABLE, (request) => runCallable("members.list", request, listMembers));
 export const invitesPreview = onCall(CALLABLE, (request) => runCallable("invites.preview", request, previewInvite));
+
+// BC-PLAY-READY-01 R2 (A3-PLAY R2 amendment, PL-approved 2026-12-04). App Check as for every callable.
+// account.delete uses the Auth Admin API (the Auth emulator under emulators:exec). The deletion and
+// purge workers (workers/deletionWorkers.ts) are internal and not scheduled here: hosted scheduling is R4.
+const leaveFamily = membersLeaveHandler(syncDeps);
+const removeMember = membersRemoveHandler(syncDeps);
+const deleteAccount = accountDeleteHandler({ db, clock: systemClock, provider, auth: firebaseAuthPort(getAuth()) });
+
+export const membersLeave = onCall(CALLABLE, (request) => runCallable("members.leave", request, leaveFamily));
+export const membersRemove = onCall(CALLABLE, (request) => runCallable("members.remove", request, removeMember));
+export const accountDelete = onCall(CALLABLE, (request) => runCallable("account.delete", request, deleteAccount));

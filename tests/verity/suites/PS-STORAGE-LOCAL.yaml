@@ -21,3 +21,6 @@ status_source: "LP-3 closeout: docs/decisions/DECISION_REGISTER.md v1.21 (BC-LP3
 scope_note_bc_play_ready_r1a: "BC-PLAY-READY-01 R1a (PL-authorized 2026-12-01): the family app, its encrypted storage and the Firebase client move to the main source set; emulator configuration stays debug-only and release has no hosted project yet. Local evidence; FORGE and GAI D4 pending."
 proofpoints_in_bc_play_ready_r1a:
   - PL-PP-WP03-50 (partial)
+scope_note_bc_play_ready_r2: "BC-PLAY-READY-01 R2 (PL-authorized 2026-12-04): leave family, remove member, delete account, the content purge and account-cleanup workers, and the device-side purge on the local Emulator Suite. Local evidence; FORGE and GAI D4 pending."
+proofpoints_in_bc_play_ready_r2:
+  - PL-PP-WP03-57 (partial)

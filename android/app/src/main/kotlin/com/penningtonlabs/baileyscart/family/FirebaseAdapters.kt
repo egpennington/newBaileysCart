@@ -27,7 +27,7 @@ import java.util.concurrent.Executor
  * result is Unreachable (no server decision, bounded retry).
  * Every callback is delivered on [callbacks]; network I/O runs on [FamilySyncRuntime.io].
  */
-class CallableBackend(context: Context, private val callbacks: Executor) : FamilyBackend {
+class CallableBackend(context: Context, private val callbacks: Executor) : FamilyBackend, AccountBackend {
     private val app: FirebaseApp = FamilyFirebase.app(context)
     private val env: FamilyEnvironment = FamilyFirebase.environment
     private val auth = FirebaseAuth.getInstance(app)
@@ -82,7 +82,12 @@ class CallableBackend(context: Context, private val callbacks: Executor) : Famil
         call("membersList", mapOf("apiVersion" to API_VERSION, "familyId" to familyId), done) { data ->
             (data["members"] as? List<*>).orEmpty().mapNotNull { row ->
                 val m = row as? Map<*, *> ?: return@mapNotNull null
-                Member(m["displayName"] as? String, m["role"] as? String ?: return@mapNotNull null, m["isSelf"] == true)
+                Member(
+                    m["displayName"] as? String,
+                    m["role"] as? String ?: return@mapNotNull null,
+                    m["isSelf"] == true,
+                    memberRef = m["memberRef"] as? String,
+                )
             }
         }
 
@@ -120,6 +125,27 @@ class CallableBackend(context: Context, private val callbacks: Executor) : Famil
         }
         call(name, body, done) { data -> (data["rev"] as? Number)?.toLong() ?: throw IllegalStateException("no rev") }
     }
+
+    // ---- R2 (A3-PLAY R2 amendment) ----
+
+    override fun leaveFamily(opId: String, familyId: String, familyEpoch: Long, done: (CallResult<Unit>) -> Unit) =
+        call(
+            "membersLeave",
+            mapOf("apiVersion" to API_VERSION, "opId" to opId, "familyId" to familyId, "familyEpoch" to familyEpoch),
+            done,
+        ) { }
+
+    override fun removeMember(opId: String, familyId: String, familyEpoch: Long, memberRef: String, done: (CallResult<Unit>) -> Unit) =
+        call(
+            "membersRemove",
+            mapOf("apiVersion" to API_VERSION, "opId" to opId, "familyId" to familyId, "familyEpoch" to familyEpoch, "memberRef" to memberRef),
+            done,
+        ) { }
+
+    override fun deleteAccount(opId: String, done: (CallResult<AccountDeletion>) -> Unit) =
+        call("accountDelete", mapOf("apiVersion" to API_VERSION, "opId" to opId), done) { data ->
+            if (data["deletion"] == "COMPLETED") AccountDeletion.COMPLETED else AccountDeletion.IN_PROGRESS
+        }
 
     override fun refreshToken(done: (Boolean) -> Unit) {
         val user = auth.currentUser

@@ -66,7 +66,7 @@ sealed interface EngineScreen {
     data class Locked(val reason: String) : EngineScreen
 
     /** Access was confirmed revoked: the local copy was purged and [unsent] changes were discarded. */
-    data class Revoked(val unsent: Int, val outcome: PurgeOutcome) : EngineScreen
+    data class Revoked(val unsent: Int, val outcome: PurgeOutcome, val reason: RevokeReason = RevokeReason.NO_LONGER_MEMBER) : EngineScreen
 }
 
 /**
@@ -242,7 +242,15 @@ class FamilySyncEngine(
      * retries stop, the store is closed, then this (user, family) store is purged key first. Unsent
      * changes are discarded, never sent. [done] runs on [serial] with the purge outcome.
      */
-    fun discardForSignOut(done: (PurgeOutcome) -> Unit) {
+    fun discardForSignOut(done: (PurgeOutcome) -> Unit) = discard("SIGNOUT_PURGE", done)
+
+    /**
+     * R2: after the server confirmed this account left the family (members.leave): final, exactly like
+     * sign-out. The store is purged key first; unsent changes are discarded, never sent.
+     */
+    fun discardAfterLeave(done: (PurgeOutcome) -> Unit) = discard("LEAVE_PURGE", done)
+
+    private fun discard(traceOp: String, done: (PurgeOutcome) -> Unit) {
         if (!closed.compareAndSet(false, true)) {
             serial.execute { done(PurgeOutcome.FAILED) }
             return
@@ -258,7 +266,7 @@ class FamilySyncEngine(
             } catch (_: Exception) {
                 PurgeOutcome.FAILED
             }
-            trace("op=SIGNOUT_PURGE outcome=$outcome")
+            trace("op=$traceOp outcome=$outcome")
             done(outcome)
         }
     }
@@ -439,8 +447,10 @@ class FamilySyncEngine(
                     is CallResult.Ok -> {
                         val family = result.value.firstOrNull { it.familyId == familyId }
                         if (family == null || family.accessMode == "NONE") {
-                            trace("op=SESSION_CHECK phase=end result=NO_ACCESS")
-                            revokeAndPurge()
+                            // R2: listed with NONE = the family was closed; not listed = no longer a member.
+                            val why = if (family == null) RevokeReason.NO_LONGER_MEMBER else RevokeReason.FAMILY_CLOSED
+                            trace("op=SESSION_CHECK phase=end result=NO_ACCESS reason=$why")
+                            revokeAndPurge(why)
                             return@guarded
                         }
                         trace("op=SESSION_CHECK phase=end result=MEMBER")
@@ -485,7 +495,7 @@ class FamilySyncEngine(
         }
     }
 
-    private fun revokeAndPurge() {
+    private fun revokeAndPurge(reason: RevokeReason) {
         revoked = true
         detach()
         stopRetry()
@@ -499,7 +509,7 @@ class FamilySyncEngine(
             PurgeOutcome.FAILED
         }
         trace("op=PURGE unsent=$unsent outcome=$outcome")
-        emit(EngineScreen.Revoked(unsent, outcome))
+        emit(EngineScreen.Revoked(unsent, outcome, reason))
     }
 
     // ---- local changes and sending ------------------------------------------------------------

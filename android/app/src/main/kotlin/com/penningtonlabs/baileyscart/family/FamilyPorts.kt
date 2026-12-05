@@ -57,8 +57,40 @@ data class FamilyRef(val familyId: String, val familyEpoch: Long)
 /** R1b: an invite as `invites.create` returns it, once. */
 data class InviteIssued(val code: String, val expiresAtMillis: Long?)
 
-/** R1b: `members.list` (A3-PLAY). Never a uid or email; [displayName] null = no usable name. */
-data class Member(val displayName: String?, val role: String, val isSelf: Boolean)
+/**
+ * R1b: `members.list` (A3-PLAY). Never a uid or email; [displayName] null = no usable name.
+ * R2: [memberRef] is the opaque reference `members.remove` takes; the server gives it to the owner
+ * only, on MEMBER rows.
+ */
+data class Member(val displayName: String?, val role: String, val isSelf: Boolean, val memberRef: String? = null)
+
+/** R2: why this device lost a family (the engine learns it from `account.getSession`). */
+enum class RevokeReason {
+    /** The family is no longer listed: removed by the owner, left on another device, or deleted. */
+    NO_LONGER_MEMBER,
+
+    /** Listed with access NONE: the family was closed (for example its owner deleted their account). */
+    FAMILY_CLOSED,
+
+    /** This device left the family (members.leave confirmed by the server). */
+    LEFT,
+}
+
+/** R2: `account.delete` answer. */
+enum class AccountDeletion { COMPLETED, IN_PROGRESS }
+
+/**
+ * R2 (A3-PLAY R2 amendment): membership and account management. Callbacks on the adapter's
+ * executor, as for [FamilyBackend].
+ */
+interface AccountBackend {
+    fun leaveFamily(opId: String, familyId: String, familyEpoch: Long, done: (CallResult<Unit>) -> Unit)
+
+    fun removeMember(opId: String, familyId: String, familyEpoch: Long, memberRef: String, done: (CallResult<Unit>) -> Unit)
+
+    /** Needs an ID token from a sign-in within the last 5 minutes (else RECENT_SIGN_IN_REQUIRED). */
+    fun deleteAccount(opId: String, done: (CallResult<AccountDeletion>) -> Unit)
+}
 
 /** R1b: `invites.preview` (A3-PLAY). No family ID. */
 data class InvitePreview(val familyName: String?, val inviterName: String?, val expiresAtMillis: Long?)
