@@ -80,6 +80,8 @@ fun FamilyHost(vm: FamilyViewModel) {
             }
         }
         vm.signOutPrompt?.let { SignOutDialog(it, vm) }
+        vm.leavePrompt?.let { LeaveDialog(it, vm) }
+        vm.deletePrompt?.let { DeleteAccountDialog(it, vm) }
         if (vm.join !is JoinState.Idle) JoinDialog(vm.join, vm)
     }
 }
@@ -301,7 +303,7 @@ private fun InFamilyScreen(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
             is EngineScreen.Revoked -> Text("Checking access…")
             is EngineScreen.Ready -> ListPage(s.view, ui, vm)
         }
-        FamilyPage.MEMBERS -> MembersPage(ui)
+        FamilyPage.MEMBERS -> MembersPage(ui, vm)
         FamilyPage.INVITE -> InvitePage(ui, vm)
         FamilyPage.SETTINGS -> SettingsPage(ui, vm)
     }
@@ -426,22 +428,43 @@ private fun ItemRow(item: ProjectedItem, readOnly: Boolean, vm: FamilyViewModel)
     }
 }
 
-/** AC-2: names and roles only; never emails or account IDs. */
+/** AC-2: names and roles only; never emails or account IDs. R2: the owner can remove a member. */
 @Composable
-private fun MembersPage(ui: FamilyUi.InFamily) {
+private fun MembersPage(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
     Text("Members", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("members_title"))
     val members = ui.members
     if (members == null) {
         Text("Loading…")
         return
     }
+    var confirm by remember { mutableStateOf<Member?>(null) }
     members.forEach { m ->
         val role = if (m.role == "OWNER") "(Owner)" else "(Member)"
         val you = if (m.isSelf) " (you)" else ""
         val name = m.displayName ?: "Family member"
-        Text("$name $role$you", modifier = Modifier.testTag("member:$name"))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("$name $role$you", modifier = Modifier.weight(1f).testTag("member:$name"))
+            // The server gives a memberRef to the owner only, on MEMBER rows.
+            if (ui.isOwner && m.memberRef != null) {
+                TextButton(onClick = { confirm = m }, enabled = !ui.busy, modifier = Modifier.testTag("remove:$name")) { Text("Remove") }
+            }
+        }
     }
     Text("${members.size} of 6 members")
+    confirm?.let { m ->
+        val name = m.displayName ?: "this member"
+        val family = ui.familyName ?: "the family"
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            modifier = Modifier.semantics { testTagsAsResourceId = true },
+            title = { Text("Remove $name?") },
+            text = { Text("$name will lose access to $family right away. Things $name added stay on the list.", modifier = Modifier.testTag("remove_detail")) },
+            confirmButton = {
+                Button(onClick = { confirm = null; vm.removeMember(m) }, modifier = Modifier.testTag("remove_confirm")) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = null }, modifier = Modifier.testTag("remove_cancel")) { Text("Cancel") } },
+        )
+    }
 }
 
 /** Owner only: a fresh single-use code, shared through the share sheet or copied. */
@@ -484,16 +507,84 @@ private fun SettingsPage(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
     Text("Join another family", style = MaterialTheme.typography.titleSmall)
     JoinEntry(vm, busy = ui.busy)
     TextButton(onClick = vm::requestSignOut, modifier = Modifier.testTag("sign_out")) { Text("Sign out") }
+    // R2: members can leave; the owner ends the family only by deleting their account.
+    if (!ui.isOwner) {
+        TextButton(onClick = vm::requestLeave, modifier = Modifier.testTag("leave_family")) { Text("Leave ${ui.familyName ?: "this family"}") }
+    }
+    TextButton(onClick = vm::requestDeleteAccount, modifier = Modifier.testTag("delete_account")) { Text("Delete account") }
+}
+
+/** R2: leaving always asks first, and says what it discards. */
+@Composable
+private fun LeaveDialog(prompt: LeavePrompt, vm: FamilyViewModel) {
+    val family = prompt.familyName ?: "this family"
+    val unsent = when (val n = prompt.unsent) {
+        null -> "Changes on this phone that haven't been sent yet will be lost."
+        0 -> ""
+        else -> "$n change(s) on this phone haven't been sent yet and will be lost."
+    }
+    AlertDialog(
+        onDismissRequest = vm::cancelLeave,
+        modifier = Modifier.semantics { testTagsAsResourceId = true },
+        title = { Text("Leave $family?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(listOf("You'll lose access to $family and its list.", unsent, "The copy on this phone will be removed. You can join again only with a new invite.").filter { it.isNotEmpty() }.joinToString(" "), modifier = Modifier.testTag("leave_detail"))
+                Message(prompt.message)
+            }
+        },
+        confirmButton = { Button(onClick = vm::confirmLeave, enabled = !prompt.busy, modifier = Modifier.testTag("leave_confirm")) { Text(if (prompt.busy) "Leaving…" else "Leave") } },
+        dismissButton = { TextButton(onClick = vm::cancelLeave, enabled = !prompt.busy, modifier = Modifier.testTag("leave_cancel")) { Text("Cancel") } },
+    )
+}
+
+/** R2: deleting the account explains the consequences and needs the password again (recent sign-in). */
+@Composable
+private fun DeleteAccountDialog(prompt: DeletePrompt, vm: FamilyViewModel) {
+    var password by remember { mutableStateOf("") }
+    val consequence = if (prompt.owner) {
+        "${prompt.familyName ?: "Your family"} will be closed for everyone, right away, and its list deleted. This can't be undone."
+    } else {
+        "You'll leave all your families. Things you added stay on their lists. This can't be undone."
+    }
+    AlertDialog(
+        onDismissRequest = vm::cancelDeleteAccount,
+        modifier = Modifier.semantics { testTagsAsResourceId = true },
+        title = { Text("Delete your account?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("$consequence Your name and sign-in are deleted, and this phone's copies are removed.", modifier = Modifier.testTag("delete_detail"))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth().testTag("delete_password"),
+                )
+                Message(prompt.message)
+            }
+        },
+        confirmButton = {
+            Button(onClick = { vm.confirmDeleteAccount(password) }, enabled = !prompt.busy, modifier = Modifier.testTag("delete_confirm")) {
+                Text(if (prompt.busy) "Deleting…" else "Delete account")
+            }
+        },
+        dismissButton = { TextButton(onClick = vm::cancelDeleteAccount, enabled = !prompt.busy, modifier = Modifier.testTag("delete_cancel")) { Text("Cancel") } },
+    )
 }
 
 @Composable
 private fun RevokedScreen(ui: FamilyUi.Revoked, vm: FamilyViewModel) {
-    Text("You no longer have access to this family.", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("revoked"))
-    Text(
-        "${ui.unsent} change(s) weren't sent because you no longer have access to this family. " +
-            "This device's copy was removed (${ui.outcome}).",
-        modifier = Modifier.testTag("revoked_detail"),
-    )
+    Text(revokedTitle(ui.reason, ui.familyName), style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("revoked"))
+    val unsent = if (ui.unsent > 0) "${ui.unsent} change(s) on this phone weren't sent. " else ""
+    val copy = when (ui.outcome) {
+        PurgeOutcome.DONE -> "This phone's copy was removed."
+        PurgeOutcome.KEY_DELETED_FILES_REMAIN -> "This phone's copy can no longer be read; some files will be removed later."
+        PurgeOutcome.FAILED -> "This phone's copy couldn't be removed. Signing out removes it."
+    }
+    Text(unsent + copy, modifier = Modifier.testTag("revoked_detail"))
     Button(onClick = vm::acknowledgeRevoked, modifier = Modifier.testTag("revoked_ok")) { Text("OK") }
 }
 
@@ -574,5 +665,15 @@ private fun statusLine(view: FamilyView): String {
         Connection.CHECKING_ACCESS -> "Access is being checked"
         Connection.SIGN_IN_REFRESH -> "Refreshing sign-in…"
         Connection.ERROR -> "Can't sync right now; will retry when the app is reopened"
+    }
+}
+
+/** R2: the message when a family is no longer available on this phone (AC-11). */
+internal fun revokedTitle(reason: RevokeReason, familyName: String?): String {
+    val family = familyName ?: "this family"
+    return when (reason) {
+        RevokeReason.FAMILY_CLOSED -> "${familyName ?: "This family"} was closed by its owner."
+        RevokeReason.LEFT -> "You left $family."
+        RevokeReason.NO_LONGER_MEMBER -> "You're no longer a member of $family."
     }
 }

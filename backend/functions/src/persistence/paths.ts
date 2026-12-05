@@ -33,4 +33,10 @@ export const paths = {
   invite: (codeHash: string) => `invites/${codeHash}`,
   /** R1b: the invites.preview rate-limit record for one caller (server-only; rules deny all). */
   invitePreviewThrottle: (uid: string) => `invitePreviewThrottles/${uid}`,
+  // BC-PLAY-READY-01 R2 (server-only; rules deny all). One durable content-purge job per family that
+  // entered DELETION_PENDING, and one durable deletion record per account (id = SHA-256 of the uid).
+  purgeJobsCollection: "purgeJobs",
+  purgeJob: (familyId: string) => `purgeJobs/${familyId}`,
+  accountDeletionsCollection: "accountDeletions",
+  accountDeletion: (recordId: string) => `accountDeletions/${recordId}`,
 } as const;

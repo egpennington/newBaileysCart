@@ -105,6 +105,24 @@ describe("everyone else is denied the family list", () => {
     assert.equal(await call("GET", `families/${G}/listItems`, token(G_MEMBER)), 403);
   });
 
+  test("R2: members who left or were removed, and a deleted account, are denied", async () => {
+    await db.doc(`families/${F}/members/read-left`).set({ role: "MEMBER", state: "REVOKED", endReason: "LEFT" });
+    await db.doc(`families/${F}/members/read-removed`).set({ role: "MEMBER", state: "REVOKED", endReason: "REMOVED" });
+    for (const uid of ["read-left", "read-removed", "read-deleted-account"]) {
+      assert.equal(await call("GET", `families/${F}/listItems/${ITEM}`, token(uid)), 403, uid);
+      assert.equal(await call("GET", `families/${F}/listItems`, token(uid)), 403, uid);
+      assert.equal(await call("GET", `families/${F}/listMeta/current`, token(uid)), 403, uid);
+    }
+  });
+
+  test("R2: an ACTIVE member of a family whose owner deleted their account (DELETION_PENDING) is denied", async () => {
+    await db.doc("families/read-d").set({ ownerUid: "redacted", lifecycleState: "DELETION_PENDING", familyEpoch: 1 });
+    await db.doc("families/read-d/members/read-d-member").set({ role: "MEMBER", state: "ACTIVE" });
+    await db.doc(`families/read-d/listItems/${ITEM}`).set({ name: "D item", category: "MISC", checked: false, rev: 1 });
+    assert.equal(await call("GET", `families/read-d/listItems/${ITEM}`, token("read-d-member")), 403);
+    assert.equal(await call("GET", "families/read-d/listItems", token("read-d-member")), 403);
+  });
+
   test("household isolation both ways: A's member cannot read C's list, C cannot read A's", async () => {
     assert.equal(await call("GET", `families/${H}/listItems`, token(MEMBER)), 403);
     assert.equal(await call("GET", `families/${F}/listItems`, token(C_OWNER)), 403);

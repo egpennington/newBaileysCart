@@ -15,6 +15,7 @@ import { decideCreate } from "../domain/createDecision.js";
 import type { LifecycleState } from "../domain/family.js";
 import { IDEMPOTENCY_RETENTION_MS, idempotencyKey, requestHash } from "../persistence/idempotency.js";
 import { SCHEMA_VERSION, paths } from "../persistence/paths.js";
+import { assertAccountNotDeleted } from "../persistence/accountDeletion.js";
 
 export const COMMAND = "families.create";
 const MAX_TRANSACTION_ATTEMPTS = 10;
@@ -68,6 +69,7 @@ export function familiesCreateHandler(deps: CreateDeps) {
 
     return db.runTransaction(
       async (tx: Transaction) => {
+        await assertAccountNotDeleted(tx, db, actor.uid); // R2: no new data for an account being deleted
         const [idem, user, ledger] = await tx.getAll(idemRef, userRef, ledgerRef);
 
         if (idem?.exists) {

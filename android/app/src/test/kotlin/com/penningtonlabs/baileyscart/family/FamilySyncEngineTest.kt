@@ -219,6 +219,57 @@ class FamilySyncEngineTest {
         assertTrue(stores.events.contains("purge"))
     }
 
+    /** R2 (PL-PP-WP03-57, NC-161 detector): a closed family and a lost membership are told apart. */
+    @Test
+    fun revocationReasonTellsClosedFamilyFromLostMembership() {
+        val closed = engine()
+        closed.onVisible()
+        backend.answerSession(CallResult.Ok(listOf(SessionFamily(fid, "MEMBER", "NONE"))))
+        assertEquals(RevokeReason.FAMILY_CLOSED, (screens.last() as EngineScreen.Revoked).reason)
+
+        screens.clear()
+        stores.events.clear()
+        val removed = engine()
+        removed.onVisible()
+        backend.answerSession(CallResult.Ok(listOf(SessionFamily("another-family", "MEMBER", "READ_WRITE"))))
+        assertEquals(RevokeReason.NO_LONGER_MEMBER, (screens.last() as EngineScreen.Revoked).reason)
+        assertTrue(stores.events.contains("purge"))
+    }
+
+    /**
+     * R2 (PL-PP-WP03-57): removed by the owner while this phone was offline. Edits made offline stay
+     * local (the server is never asked to accept them); at reconnection the session check confirms
+     * the loss, the copy is purged key first and nothing queued is sent.
+     */
+    @Test
+    fun removedWhileOfflineEditsAreNeverSentAndTheCopyIsPurgedAtReconnection() {
+        val e = engine()
+        e.onVisible()
+        backend.answerSession(member)
+        assertEquals("nothing queued yet", 0, backend.sends.size)
+        e.onNetworkLost()
+        e.add(name("Milk"))
+        e.add(name("Eggs"))
+        e.add(name("Bread"))
+        assertEquals("offline: nothing is sent", 0, backend.sends.size)
+        assertEquals(3, view().pending)
+        assertFalse(stores.events.contains("purge"))
+        // Meanwhile the owner removed this member. The phone reconnects.
+        e.onNetworkAvailable()
+        backend.answerSession(CallResult.Ok(emptyList()))
+        assertEquals("no offline edit reaches the server", 0, backend.sends.size)
+        val revoked = screens.last() as EngineScreen.Revoked
+        assertEquals(3, revoked.unsent)
+        assertEquals(RevokeReason.NO_LONGER_MEMBER, revoked.reason)
+        assertEquals(PurgeOutcome.DONE, revoked.outcome)
+        assertTrue(stores.events.contains("purge"))
+        assertNull("the saved list is gone", stores.snapshot)
+        assertNull("the queued edits are gone", stores.outbox)
+        // A late edit after revocation is ignored.
+        e.add(name("Late"))
+        assertEquals(0, backend.sends.size)
+    }
+
     @Test
     fun permissionDeniedWithUnreachableSessionNeverPurges() {
         val e = engine()
