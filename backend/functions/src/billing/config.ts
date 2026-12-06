@@ -1,6 +1,7 @@
 /**
  * Stage B1 billing configuration. Synthetic only: no Play Console product, base plan or package
- * has been provisioned (readiness plan; WP00-OPEN-01). These values exist so fake-provider tests can
+ * has been provisioned. The package is the permanent applicationId (BC-PLAY-READY-01 R3, PL decision D1;
+ * WP00-OPEN-01 closed). These values exist so fake-provider tests can
  * prove package/product binding. They are not ratified product identifiers.
  */
 export interface BillingConfig {
@@ -11,6 +12,6 @@ export interface BillingConfig {
 }
 
 export const B1_SYNTHETIC_BILLING_CONFIG: BillingConfig = {
-  packageName: "com.penningtonlabs.baileyscart.wp00placeholder",
+  packageName: "com.penningtonlabs.baileyscart",
   productIds: ["synthetic.family.subscription"],
 };
