@@ -146,7 +146,7 @@ jobs:
         run: |
           diag="$RUNNER_TEMP/gradle-diag"; mkdir -p "$diag"; log="$diag/android-build.info.log"
           rc=0
-          bash ../scripts/forge/gradle-retry-429.sh "$log" -- ./gradlew assembleDebug assembleRelease test lint --no-daemon --stacktrace --info || rc=$?
+          bash ../scripts/forge/gradle-retry-429.sh "$log" -- ./gradlew assembleDebug assembleRelease bundleRelease :app:packageReleaseUniversalApk test lint --no-daemon --stacktrace --info || rc=$?
           echo "--- resolution-related lines (full log in the gradle-diagnostics-android artifact) ---"
           grep -nE 'Could not (GET|HEAD|resolve|download)|Received status code|Caused by|timed out|refused|Connection reset|Read timed|SSL|UnknownHost|verification|MavenRepo|Gradle Central Plugin Repository' "$log" | head -n 150 || true
           echo "--- last 200 lines ---"
@@ -158,16 +158,45 @@ jobs:
         run: bash ../scripts/forge/gradle/routing-summary.sh "$RUNNER_TEMP/gradle-diag" android
       # BC-PLAY-READY-01 R1a (PL authorization A4; PL-PP-WP03-47): release isolation contract v2 on the
       # APKs built above. The release APK must PASS; the debug APK is the positive control and must FAIL.
+      # R3 (PL-PP-WP03-60): the universal APK that bundletool generates from the release bundle (the file
+      # uploaded to Play) must PASS too.
       - name: Release isolation contract v2 (PL-PP-WP03-47)
         run: |
           set -uo pipefail
           out="$RUNNER_TEMP/release-isolation"
           bash ../scripts/check-release-isolation.sh app/build/outputs/apk/release/app-release-unsigned.apk "$out/release"
+          bash ../scripts/check-release-isolation.sh app/build/outputs/apk_from_bundle/release/app-release-universal-unsigned.apk "$out/universal-from-bundle"
           if bash ../scripts/check-release-isolation.sh app/build/outputs/apk/debug/app-debug.apk "$out/debug-positive-control"; then
             echo "positive control: the debug APK passed the release contract, so the check is not detecting anything"
             exit 1
           fi
           echo "positive control: debug APK FAILED as required"
+      # BC-PLAY-READY-01 R3 (PL-authorized 2026-12-06; PL-PP-WP03-59, -60): the unsigned release bundle
+      # carries the permanent identity and the same compiled code as the scanned release APK and the
+      # universal APK generated from it; debug carries the .debug suffix; no placeholder, signature or key
+      # material. Positive controls: the debug APK in place of the release APK, and a copy of the bundle
+      # with one changed dex byte, must both FAIL.
+      - name: Release bundle check (PL-PP-WP03-59, PL-PP-WP03-60)
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/release-isolation/bundle"
+          o=app/build/outputs
+          aab="$o/bundle/release/app-release.aab"
+          rel="$o/apk/release/app-release-unsigned.apk"
+          uni="$o/apk_from_bundle/release/app-release-universal-unsigned.apk"
+          dbg="$o/apk/debug/app-debug.apk"
+          bash ../scripts/check-release-bundle.sh "$aab" "$rel" "$uni" "$dbg" "$out/release"
+          if bash ../scripts/check-release-bundle.sh "$aab" "$dbg" "$uni" "$dbg" "$out/positive-control-debug-as-release"; then
+            echo "positive control: the debug APK passed as the release APK, so the check is not detecting anything"
+            exit 1
+          fi
+          tampered="$RUNNER_TEMP/tampered-dex.aab"
+          python3 ../scripts/forge/tamper-bundle-dex.py "$aab" "$tampered"
+          if bash ../scripts/check-release-bundle.sh "$tampered" "$rel" "$uni" "$dbg" "$out/positive-control-tampered-dex"; then
+            echo "positive control: a bundle with a changed dex byte passed, so the check is not detecting anything"
+            exit 1
+          fi
+          echo "positive controls: debug-as-release and tampered dex FAILED as required"
       - name: Upload release isolation evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -255,20 +284,25 @@ jobs:
           for run in 1 2; do
             gw "run$run-clean.info.log" clean --no-daemon
             # Independence check: clean must remove every output of the previous run.
-            if [ -e core/model/build/libs/model.jar ] || compgen -G "app/build/outputs/apk/release/*.apk" > /dev/null; then
+            if [ -e core/model/build/libs/model.jar ] || compgen -G "app/build/outputs/apk/release/*.apk" > /dev/null \
+              || compgen -G "app/build/outputs/bundle/release/*.aab" > /dev/null; then
               echo "::error title=Repeat build not independent::outputs survived clean before run $run"
               exit 1
             fi
-            gw "run$run-build.info.log" :app:assembleRelease :core:model:jar --no-daemon --no-build-cache --rerun-tasks
+            # R3 (PL-PP-WP03-60): the unsigned release bundle, the file uploaded to Play, is built too.
+            gw "run$run-build.info.log" :app:assembleRelease :app:bundleRelease :core:model:jar --no-daemon --no-build-cache --rerun-tasks
             mkdir -p "$evidence/run$run"
-            cp core/model/build/libs/model.jar app/build/outputs/apk/release/app-release-unsigned.apk "$evidence/run$run/"
+            cp core/model/build/libs/model.jar app/build/outputs/apk/release/app-release-unsigned.apk \
+              app/build/outputs/bundle/release/app-release.aab "$evidence/run$run/"
             stat -c "run$run %n mtime=%y size=%s" core/model/build/libs/model.jar >> "$evidence/build-provenance.txt"
           done
       # BC-CI-429-REL-01 (report only, always exits 0): hosts Gradle contacted, from the --info logs.
       - name: Gradle repository routing summary (BC-CI-429-REL-01)
         if: always()
         run: bash ../scripts/forge/gradle/routing-summary.sh "$RUNNER_TEMP/gradle-diag" repeat-build
-      - name: Compare hashes (JAR hard gate, APK informational)
+      # R3 (PL-PP-WP03-60): the unsigned release bundle is a second hard gate. Signing happens only
+      # outside CI (PL decision D2), so what FORGE verifies stays reproducible.
+      - name: Compare hashes (JAR and unsigned bundle hard gates, APK informational)
         run: |
           set -euo pipefail
           evidence="$RUNNER_TEMP/repeat-build-evidence"
@@ -276,9 +310,13 @@ jobs:
           jar2=$(sha256sum "$evidence/run2/model.jar" | cut -d' ' -f1)
           apk1=$(sha256sum "$evidence/run1/app-release-unsigned.apk" | cut -d' ' -f1)
           apk2=$(sha256sum "$evidence/run2/app-release-unsigned.apk" | cut -d' ' -f1)
+          aab1=$(sha256sum "$evidence/run1/app-release.aab" | cut -d' ' -f1)
+          aab2=$(sha256sum "$evidence/run2/app-release.aab" | cut -d' ' -f1)
           {
             echo "core:model JAR run1 $jar1"
             echo "core:model JAR run2 $jar2"
+            echo "unsigned bundle run1 $aab1"
+            echo "unsigned bundle run2 $aab2"
             echo "APK (informational) run1 $apk1"
             echo "APK (informational) run2 $apk2"
           } | tee "$evidence/hashes.txt"
@@ -298,7 +336,13 @@ jobs:
             echo "Result: FAIL - core:model JAR differs between independent clean builds" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          echo "Result: PASS - core:model JAR byte-identical across independent clean builds" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Unsigned bundle hashes (hard gate)::run1=$aab1 run2=$aab2"
+          if [ "$aab1" != "$aab2" ]; then
+            echo "::error title=Unsigned bundle not byte-identical::run1=$aab1 run2=$aab2"
+            echo "Result: FAIL - unsigned release bundle differs between independent clean builds" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "Result: PASS - core:model JAR and unsigned release bundle byte-identical across independent clean builds" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload repeat-build evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -436,6 +480,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # BC-PLAY-READY-01 R3 (PL decision D2; PL-PP-WP03-60): no upload key, keystore, signing-properties
+      # file or written-out signing password anywhere in the working tree. Runs before gitleaks is
+      # downloaded, so it scans only the checkout.
+      - name: Signing key material (PL-PP-WP03-60)
+        run: bash scripts/check-no-signing-material.sh
       - name: Install gitleaks (checksum pinned)
         run: |
           set -euo pipefail
