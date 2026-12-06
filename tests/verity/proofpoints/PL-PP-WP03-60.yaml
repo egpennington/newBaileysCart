@@ -1,0 +1,40 @@
+# New in BC-PLAY-READY-01 R3 (PL authorization 2026-12-06, decisions D2 and D3).
+id: PL-PP-WP03-60
+name: "Signing hygiene and bundle verification: CI output is unsigned and reproducible; the bundle's compiled code is the code the isolation check scanned; no key material or written-out password in the tree; optional upload signing accepts only a key and properties file outside every Git worktree, with passwords from the environment; a signed bundle verifies against its unsigned reference"
+feature: "android/app/build.gradle.kts (BC_UPLOAD_SIGNING); scripts/check-release-bundle.sh; scripts/check-no-signing-material.sh; scripts/verify-signed-bundle.sh; scripts/forge/tamper-bundle-dex.py; FORGE android, repeat-build and secrets jobs"
+suite: PS-BUILD-SUPPLY-CHAIN
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: build
+slice: "BC-PLAY-READY-01 R3 (Play identity and signing; no upload, no hosted project)"
+slice_coverage: "PARTIAL. The signing path was exercised with a throwaway test key that was generated outside every worktree and deleted; the Project Lead's upload key was never generated, seen or used. Reproducibility is proven on one machine and within one CI runner, not across machines."
+preconditions:
+  - "R3 tree; Android SDK build-tools (aapt2); a JDK (jarsigner, keytool)"
+steps:
+  - "check-release-bundle.sh: dex and native libraries of the bundle equal the release APK and the universal APK; the bundle is unsigned; no keystore or PEM private key in any artifact"
+  - "Positive control: a copy of the bundle with one changed dex byte"
+  - "check-release-isolation.sh on the universal APK generated from the bundle"
+  - "Repeat build: two clean builds produce a byte-identical unsigned bundle (FORGE hard gate)"
+  - "check-no-signing-material.sh on the worktree"
+  - "Signing-path tests S1-S10 with a throwaway key (no variables; properties or keystore inside a worktree; password in the properties file; missing password; relative path; valid signing; verify a tampered and an unsigned bundle; restore)"
+  - "Negative controls NC-164a, NC-164b, NC-165, NC-166, NC-167"
+expected:
+  - "Bundle check PASS; tampered-dex positive control FAIL"
+  - "Universal APK from the bundle: isolation contract v2 PASS"
+  - "Unsigned bundle byte-identical across clean builds"
+  - "No key material in the tree"
+  - "Signing refused in every invalid setup with a BC_UPLOAD_SIGNING message; valid setup signs; verify-signed-bundle.sh PASS with one signer whose SHA-256 equals the keystore certificate; tampered and unsigned bundles FAIL; the restored unsigned build equals the first one"
+  - "Every negative control: CAUGHT"
+evidence:
+  - "C:/dev/bc-r3-evidence/final (clean build of the committed tree: bundle PASS, bundle-pc-tampered FAIL, iso-universal PASS, iso-release PASS, iso-debug-pc FAIL, signing-material PASS)"
+  - "C:/dev/bc-r3-evidence/repeat (run1 and run2 bundle and APK SHA-256 identical)"
+  - "C:/dev/bc-r3-evidence/signing/results.txt (S1-S10)"
+  - "C:/dev/bc-r3-evidence/nc/NC-164a.json, NC-164b.json, NC-165.json (CAUGHT), NC-166.json, NC-167.json (CAUGHT on attempt 2; attempt-1 INVALID runner records in nc/attempt1; nc/NC_SUMMARY.md)"
+  - "FORGE: android job (bundle check, both positive controls, universal APK isolation), repeat-build hard gate, secrets job signing-material scan"
+depths:
+  D1: "n/a"
+  D2: "local PASS; positive controls FAIL as required; signing tests S1-S10 as expected; NCs CAUGHT"
+  D3: "n/a"
+  D4: "NOT_RUN (GAI)"
+status: "PARTIAL: local D2 PASS; FORGE and GAI D4 pending"

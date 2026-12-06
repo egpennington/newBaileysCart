@@ -433,7 +433,7 @@ These entries close BC-STORAGE-REL-SR2, the Android platform-compatibility verif
 
 | ID | Question | Raised by | Notes |
 |---|---|---|---|
-| WP00-OPEN-01 | Permanent Play `applicationId` | CODI | WP-00 uses the nonproduction placeholder `com.penningtonlabs.baileyscart.wp00placeholder`. An applicationId cannot change after Play publication. |
+| WP00-OPEN-01 | Permanent Play `applicationId` | CODI | **RESOLVED 2026-12-06 (BC-PLAY-READY-01 R3, PL decision D1):** `com.penningtonlabs.baileyscart`, contingent on Play Console accepting it at the first internal-testing upload. Debug builds use `com.penningtonlabs.baileyscart.debug`. WP-00 to R2 used the nonproduction placeholder `com.penningtonlabs.baileyscart.wp00placeholder`. An applicationId cannot change after Play publication. |
 | WP00-OPEN-02 | Disposition of vulnerabilities in Android Lint tool dependencies (`androidLintTool` configuration, bundled by AGP 9.4.0) | CODI | **RESOLVED 2026-10-26.** The PL authorized Fix B: patched versions for the lint tool configuration only. No suppression or exception was applied. See the version decision record. |
 | WP00-FIX-A | Repair verification metadata after FORGE run 40447910773 clean-cache failure | PL AUTHORIZED 2026-10-26 | Additions only. Each new checksum validated against publisher SHA-1. |
 | WP00-REPRO-01 | Reproducibility policy (GAI-WP00-MAJ-01): the `:core:model` JAR must be byte-identical across two independent clean CI builds (hard gate). APK hash comparison is informational for WP-00. | PL APPROVED 2026-10-26 | Source: `CODI_WP00_HARD_GATE_NEGATIVE_CI_AUTHORIZATION_v1.0.md` (code `9361742805`). Implemented in the `repeat-build` job of `forge-wp00.yml`. |

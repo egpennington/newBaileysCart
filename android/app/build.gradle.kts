@@ -1,6 +1,38 @@
+import java.io.File
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
+}
+
+// BC-PLAY-READY-01 R3 (PL decision D2, 2026-12-06): OPTIONAL upload signing for release builds.
+// Without BC_UPLOAD_SIGNING, release APKs and bundles stay UNSIGNED: FORGE, the repeat build and the
+// release checks never see key material. With it, the variable names a properties file OUTSIDE every
+// Git worktree that holds only storeFile and keyAlias; the keystore must also be outside every Git
+// worktree. The passwords come only from BC_UPLOAD_STORE_PASSWORD and BC_UPLOAD_KEY_PASSWORD, never
+// from a file. Any other shape fails the build (docs/BUILD.md, "Play identity and signing").
+val uploadSigning: Map<String, String>? = providers.environmentVariable("BC_UPLOAD_SIGNING").orNull?.let { path ->
+    fun fail(message: String): Nothing = throw GradleException("BC_UPLOAD_SIGNING: $message")
+    fun insideGitWorktree(file: File): Boolean =
+        generateSequence(file.canonicalFile.parentFile) { it.parentFile }.any { File(it, ".git").exists() }
+    val propertiesFile = File(path)
+    if (!propertiesFile.isAbsolute || !propertiesFile.isFile) fail("must be the absolute path of an existing file")
+    if (insideGitWorktree(propertiesFile)) fail("the properties file must be outside every Git worktree")
+    val properties = Properties().apply { propertiesFile.inputStream().use { load(it) } }
+    val unexpected = properties.stringPropertyNames() - setOf("storeFile", "keyAlias")
+    if (unexpected.isNotEmpty()) {
+        fail("only storeFile and keyAlias are allowed, found ${unexpected.sorted()}; passwords come from environment variables")
+    }
+    val storeFile = File(properties.getProperty("storeFile") ?: fail("storeFile is missing"))
+    if (!storeFile.isAbsolute || !storeFile.isFile) fail("storeFile must be the absolute path of an existing keystore")
+    if (insideGitWorktree(storeFile)) fail("the keystore must be outside every Git worktree")
+    mapOf(
+        "storeFile" to storeFile.path,
+        "keyAlias" to (properties.getProperty("keyAlias")?.takeIf { it.isNotBlank() } ?: fail("keyAlias is missing")),
+        "storePassword" to (System.getenv("BC_UPLOAD_STORE_PASSWORD")?.takeIf { it.isNotEmpty() } ?: fail("BC_UPLOAD_STORE_PASSWORD is not set")),
+        "keyPassword" to (System.getenv("BC_UPLOAD_KEY_PASSWORD")?.takeIf { it.isNotEmpty() } ?: fail("BC_UPLOAD_KEY_PASSWORD is not set")),
+    )
 }
 
 android {
@@ -8,17 +40,36 @@ android {
     compileSdk = libs.versions.compileSdk.get().toInt()
 
     defaultConfig {
-        // NONPRODUCTION PLACEHOLDER. The permanent Play applicationId is an open PL decision.
-        applicationId = "com.penningtonlabs.baileyscart.wp00placeholder"
+        // BC-PLAY-READY-01 R3 (PL decisions D1 and D6, 2026-12-06): the permanent Play identity. The
+        // applicationId can never change after the first Play upload. versionCode goes up by one for
+        // every upload. scripts/check-release-bundle.sh pins both shapes (PL-PP-WP03-59).
+        applicationId = "com.penningtonlabs.baileyscart"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 1
-        versionName = "0.0.0-wp00"
+        versionName = "0.1.0"
+    }
+
+    signingConfigs {
+        if (uploadSigning != null) {
+            create("upload") {
+                storeFile = File(uploadSigning.getValue("storeFile"))
+                storePassword = uploadSigning.getValue("storePassword")
+                keyAlias = uploadSigning.getValue("keyAlias")
+                keyPassword = uploadSigning.getValue("keyPassword")
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            // R3: debug builds (emulators only) can never be mistaken for, or replace, the Play copy.
+            applicationIdSuffix = ".debug"
+        }
         release {
-            // No signing config: WP-00 produces unsigned artifacts only (no production signing material).
+            // Unsigned unless BC_UPLOAD_SIGNING is set (see above). Play App Signing (PL decision D3)
+            // re-signs what is uploaded with Google's app-signing key.
+            signingConfig = if (uploadSigning != null) signingConfigs.getByName("upload") else null
             isMinifyEnabled = false
         }
     }

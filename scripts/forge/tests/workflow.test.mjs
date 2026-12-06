@@ -98,8 +98,8 @@ describe('FORGE workflow wiring (FORGE-FP-01)', () => {
     const PROBE = 'Probe Maven Central (Kotlin JVM marker, diagnostic)';
     const builds = {
       // BC-GRADLE-429-R1: Gradle now runs through gradle-retry-429.sh, which writes the same "$log".
-      android: { step: 'Build, lint, unit tests', cmds: [/bash \.\.\/scripts\/forge\/gradle-retry-429\.sh "\$log" -- \.\/gradlew assembleDebug assembleRelease test lint --no-daemon --stacktrace --info \|\| rc=\$\?/, /exit "\$rc"/] },
-      'repeat-build': { step: 'Two independent clean builds', cmds: [/set -euo pipefail/, /gw "run\$run-clean\.info\.log" clean --no-daemon/, /gw "run\$run-build\.info\.log" :app:assembleRelease :core:model:jar --no-daemon --no-build-cache --rerun-tasks/, /bash \.\.\/scripts\/forge\/gradle-retry-429\.sh "\$log" -- \.\/gradlew "\$@" --info \|\| rc=\$\?/, /return "\$rc"/] },
+      android: { step: 'Build, lint, unit tests', cmds: [/bash \.\.\/scripts\/forge\/gradle-retry-429\.sh "\$log" -- \.\/gradlew assembleDebug assembleRelease bundleRelease :app:packageReleaseUniversalApk test lint --no-daemon --stacktrace --info \|\| rc=\$\?/, /exit "\$rc"/] },
+      'repeat-build': { step: 'Two independent clean builds', cmds: [/set -euo pipefail/, /gw "run\$run-clean\.info\.log" clean --no-daemon/, /gw "run\$run-build\.info\.log" :app:assembleRelease :app:bundleRelease :core:model:jar --no-daemon --no-build-cache --rerun-tasks/, /bash \.\.\/scripts\/forge\/gradle-retry-429\.sh "\$log" -- \.\/gradlew "\$@" --info \|\| rc=\$\?/, /return "\$rc"/] },
     };
     for (const [k, { step, cmds }] of Object.entries(builds)) {
       const steps = jobs[k].steps;
@@ -189,5 +189,44 @@ describe('FORGE workflow wiring (FORGE-FP-01)', () => {
     assert.match(steps[i].run, /check-release-isolation\.sh app\/build\/outputs\/apk\/release\/app-release-unsigned\.apk "\$out\/release"/);
     assert.match(steps[i].run, /if bash \.\.\/scripts\/check-release-isolation\.sh app\/build\/outputs\/apk\/debug\/app-debug\.apk "\$out\/debug-positive-control"; then[\s\S]*exit 1/);
     assert.ok(steps.some((s) => s.with?.name === 'release-isolation-evidence' && s.if === 'always()'), 'evidence upload');
+  });
+
+  // BC-PLAY-READY-01 R3 (PL-authorized 2026-12-06; PL-PP-WP03-59, -60).
+  test('R3: the bundle is built, its universal APK is isolation-checked, the bundle check and its two positive controls run (PL-PP-WP03-59, -60)', () => {
+    const steps = jobs.android.steps;
+    const b = steps.findIndex((s) => s.name === 'Build, lint, unit tests');
+    assert.match(steps[b].run, / bundleRelease :app:packageReleaseUniversalApk /, 'the build makes the bundle and its universal APK');
+    const iso = steps.find((s) => s.name === 'Release isolation contract v2 (PL-PP-WP03-47)');
+    assert.match(iso.run, /check-release-isolation\.sh app\/build\/outputs\/apk_from_bundle\/release\/app-release-universal-unsigned\.apk "\$out\/universal-from-bundle"\n/);
+    const i = steps.findIndex((s) => s.name === 'Release bundle check (PL-PP-WP03-59, PL-PP-WP03-60)');
+    assert.ok(i > b && b >= 0, 'runs after the build');
+    const step = steps[i];
+    assert.equal(step.if, undefined, 'unconditional');
+    assert.equal(step['continue-on-error'], undefined, 'a failure fails the job');
+    assert.match(step.run, /^set -euo pipefail\n/);
+    assert.match(step.run, /\nbash \.\.\/scripts\/check-release-bundle\.sh "\$aab" "\$rel" "\$uni" "\$dbg" "\$out\/release"\n/, 'the real check is a plain command');
+    assert.match(step.run, /if bash \.\.\/scripts\/check-release-bundle\.sh "\$aab" "\$dbg" "\$uni" "\$dbg" "\$out\/positive-control-debug-as-release"; then[\s\S]*?exit 1/);
+    assert.match(step.run, /python3 \.\.\/scripts\/forge\/tamper-bundle-dex\.py "\$aab" "\$tampered"/);
+    assert.match(step.run, /if bash \.\.\/scripts\/check-release-bundle\.sh "\$tampered" "\$rel" "\$uni" "\$dbg" "\$out\/positive-control-tampered-dex"; then[\s\S]*?exit 1/);
+    assert.doesNotMatch(step.run, /BC_UPLOAD_|storePassword|keyPassword|secrets\./, 'CI never signs');
+    assert.ok(!JSON.stringify(wf).includes('BC_UPLOAD_SIGNING'), 'no job sets the signing variable');
+  });
+
+  test('R3: the unsigned bundle is a repeat-build hard gate; the signing-material scan runs in the secrets job (PL-PP-WP03-60)', () => {
+    const rb = jobs['repeat-build'].steps;
+    const build = rb.find((s) => s.name === 'Two independent clean builds');
+    assert.match(build.run, /compgen -G "app\/build\/outputs\/bundle\/release\/\*\.aab"/, 'independence check covers the bundle');
+    assert.match(build.run, /app\/build\/outputs\/bundle\/release\/app-release\.aab "\$evidence\/run\$run\/"/);
+    const cmp = rb.find((s) => s.name === 'Compare hashes (JAR and unsigned bundle hard gates, APK informational)');
+    assert.ok(cmp, 'compare step');
+    assert.match(cmp.run, /if \[ "\$aab1" != "\$aab2" \]; then[\s\S]*?exit 1/, 'bundle mismatch fails');
+    assert.match(cmp.run, /if \[ "\$jar1" != "\$jar2" \]; then[\s\S]*?exit 1/, 'JAR gate unchanged');
+    const sec = jobs.secrets.steps;
+    const g = sec.findIndex((s) => s.name === 'Signing key material (PL-PP-WP03-60)');
+    const dl = sec.findIndex((s) => s.name === 'Install gitleaks (checksum pinned)');
+    assert.ok(g >= 0 && g < dl, 'runs before gitleaks is downloaded');
+    assert.equal(sec[g].run, 'bash scripts/check-no-signing-material.sh');
+    assert.equal(sec[g].if, undefined);
+    assert.equal(sec[g]['continue-on-error'], undefined);
   });
 });

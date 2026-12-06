@@ -1,0 +1,32 @@
+# New in BC-PLAY-READY-01 R3 (PL authorization 2026-12-06, decisions D1 and D6).
+id: PL-PP-WP03-59
+name: "Permanent Play identity: the release APK, the release bundle and the universal APK generated from it are com.penningtonlabs.baileyscart with a valid version; debug is com.penningtonlabs.baileyscart.debug; the nonproduction placeholder ID is gone"
+feature: "android/app/build.gradle.kts (applicationId, applicationIdSuffix, versionCode, versionName); scripts/check-release-bundle.sh; FORGE android job step 'Release bundle check (PL-PP-WP03-59, PL-PP-WP03-60)'"
+suite: PS-BUILD-SUPPLY-CHAIN
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: build
+slice: "BC-PLAY-READY-01 R3 (Play identity and signing; no upload, no hosted project)"
+slice_coverage: "PARTIAL. Verified on locally built and CI-built artifacts. Play Console's acceptance of the app ID at the first internal-testing upload (D1 contingency) is PL-PP-WP03-61."
+preconditions:
+  - "R3 tree; assembleDebug assembleRelease bundleRelease :app:packageReleaseUniversalApk"
+steps:
+  - "Run scripts/check-release-bundle.sh on the bundle, the release APK, the universal APK and the debug APK"
+  - "Positive control: the debug APK passed as the release APK"
+  - "Negative controls NC-162 (placeholder ID restored) and NC-163 (debug suffix removed)"
+expected:
+  - "Release APK and universal APK: package com.penningtonlabs.baileyscart, versionCode 1, versionName 0.1.0, identical between the two"
+  - "Debug APK: package com.penningtonlabs.baileyscart.debug"
+  - "No entry of the bundle or either APK contains com.penningtonlabs.baileyscart.wp00placeholder (UTF-8 or UTF-16LE)"
+  - "Positive control and both negative controls: the check FAILs"
+evidence:
+  - "C:/dev/bc-r3-evidence/final (clean build of the committed tree: summary.txt; bundle/identity.txt, entry-scan.txt, verdict.txt: PASS; bundle-pc-debug: FAIL)"
+  - "C:/dev/bc-r3-evidence/nc/NC-162.json, NC-163.json (CAUGHT on attempt 2; attempt-1 INVALID runner records kept in nc/attempt1, see nc/NC_SUMMARY.md)"
+  - "FORGE: the android job runs the check on every FULL build"
+depths:
+  D1: "n/a"
+  D2: "local PASS; positive control FAIL as required; NC-162, NC-163 CAUGHT"
+  D3: "n/a"
+  D4: "NOT_RUN (GAI)"
+status: "PARTIAL: local D2 PASS; FORGE and GAI D4 pending; Play Console acceptance pending (PL-PP-WP03-61)"

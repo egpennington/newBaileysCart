@@ -1,0 +1,35 @@
+# New in BC-PLAY-READY-01 R3 (PL authorization 2026-12-06, decisions D1, D3, D4, D5). Prepared only:
+# a manual Project Lead procedure on Play Console and two physical phones. It stays NOT_RUN until that
+# evidence exists; it is never marked PASS from CI or emulator results.
+id: PL-PP-WP03-61
+name: "The copy Play delivers: Play accepts com.penningtonlabs.baileyscart at the first internal-testing upload; the Play-generated universal APK passes the isolation contract and is signed by Google's app-signing certificate; both physical phones install from the internal track and show the fail-closed service-unavailable screen"
+feature: "docs/BUILD.md, 'Play identity and signing' (Project Lead procedures); scripts/verify-signed-bundle.sh; scripts/check-release-isolation.sh"
+suite: PS-BUILD-SUPPLY-CHAIN
+risk: critical
+owner: PL
+independent_reviewer: GAI
+level: system
+slice: "BC-PLAY-READY-01 R3 (first internal Play release; no hosted project)"
+slice_coverage: "NOT_RUN. Needs the Project Lead's upload key, a separately approved upload and two physical phones."
+preconditions:
+  - "R3 merged; Project Lead upload key created and backed up (docs/BUILD.md)"
+  - "Separate PL approval of the first internal-testing upload"
+steps:
+  - "Build the unsigned reference and the signed bundle from the merged commit; scripts/verify-signed-bundle.sh must PASS; record the upload-key SHA-256"
+  - "Upload to internal testing with Play App Signing (Google-generated key)"
+  - "Record both certificates from Play Console App integrity"
+  - "Download the Play-generated universal APK; run check-release-isolation.sh and apksigner verify --print-certs"
+  - "Install from the internal-testing link on both phones and open the app"
+expected:
+  - "Play accepts the package name (otherwise stop: D1 needs a new decision)"
+  - "Upload-key SHA-256 in Play Console equals the verify-signed-bundle.sh output"
+  - "Play universal APK: isolation PASS; its signer SHA-256 equals the app-signing certificate and differs from the upload key"
+  - "Both phones: installed from Play; the app shows 'The service isn't available yet.'"
+evidence:
+  - "Pending: Project Lead evidence folder with verify-signed-bundle output, Play Console fingerprints, the Play universal APK checks and phone screenshots"
+depths:
+  D1: "n/a"
+  D2: "n/a"
+  D3: "NOT_RUN (two physical phones)"
+  D4: "NOT_RUN (GAI)"
+status: "NOT_RUN: prepared; awaits the PL's upload key, a separately approved upload and two physical phones"
