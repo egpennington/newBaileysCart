@@ -69,6 +69,108 @@ The script keeps the raw `dexdump` class list and the `aapt2` badging, permissio
 
 It also fails if `app/src/main` or `app/src/release` references storage or the demo identity, and, when given, if the APK hash differs. It runs locally; it is not a FORGE job.
 
+## Play identity and signing (BC-PLAY-READY-01 R3)
+
+PL decisions D1–D6 (2026-12-06):
+- **App ID** `com.penningtonlabs.baileyscart` (D1). It can never change after the first Play upload. Debug builds use `com.penningtonlabs.baileyscart.debug`, so they can never replace the Play copy.
+- **Versions** (D6): `versionCode` starts at 1 and goes up by one for every upload; `versionName` starts at `0.1.0`.
+- **Upload key** (D2): the Project Lead creates it, owns it and backs it up. The key, its properties file and its passwords never go into a Git worktree, a CI system or an AI conversation.
+- **Play App Signing** (D3) with a key Google generates and holds. Google re-signs every app it delivers with that key.
+- **First internal release** (D5): the current fail-closed build, which shows "The service isn't available yet." and makes no network calls.
+
+### Two fingerprints, two purposes
+
+| Certificate | Who holds the key | Where its SHA-256 comes from | Used for |
+|---|---|---|---|
+| Upload key | Project Lead | `scripts/verify-signed-bundle.sh`; Play Console App integrity, "Upload key certificate" | Play checks that uploads come from you |
+| App-signing key | Google | Play Console App integrity, "App signing key certificate"; the Play-generated universal APK | Firebase App Check (Play Integrity) and the invite links' `assetlinks.json` in R4 |
+
+Firebase needs the **app-signing** fingerprint, not the upload one. The R4 Play Integrity policy decides which builds App Check accepts. Production uses a strict policy that requires a Play-recognized app.
+
+### What FORGE checks (no key involved)
+
+Release builds are unsigned unless `BC_UPLOAD_SIGNING` is set, and FORGE never sets it. On every FULL run:
+- The Android job builds the release APK, the release bundle and the universal APK that bundletool generates from the bundle.
+- `scripts/check-release-isolation.sh` must pass on the release APK and on the universal APK. The debug APK must fail.
+- `scripts/check-release-bundle.sh` checks four things:
+  - the bundle and both APKs carry the permanent ID and a valid version;
+  - debug carries `.debug`;
+  - the bundle's compiled code (dex) and native libraries match the scanned release APK and the universal APK;
+  - no artifact contains the old placeholder ID, a signature or key material.
+
+  A bundle and an APK are different containers, so this compares code and identity, not bytes.
+- Two positive controls must fail the bundle check: the debug APK passed as the release APK, and a bundle with one changed dex byte (`scripts/forge/tamper-bundle-dex.py`).
+- The repeat-build job requires the unsigned bundle to be byte-identical across two clean builds, like the `core:model` JAR.
+- `scripts/check-no-signing-material.sh` fails on any of these in the checkout: a keystore (`*.jks`, `*.keystore`, `*.jceks`, `*.p12`, `*.pfx`, `*.pk8`, or JKS/JCEKS content), a signing or keystore properties file, a PEM private key, or a signing password written in a file or on a command line.
+
+### Project Lead: create and keep the upload key (once)
+
+Run these in **your own** terminal, not through an AI session. Keep the folder outside every Git repository; `C:\Users\<you>\BaileysCartKeys` is fine if no folder above it contains `.git`.
+
+```powershell
+mkdir $HOME\BaileysCartKeys
+cd $HOME\BaileysCartKeys
+& "C:\Program Files\Android\Android Studio1\jbr\bin\keytool.exe" -genkeypair -v -keystore baileyscart-upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000
+```
+
+The JBR path is where Android Studio is installed on the PL desktop (`Android Studio1`); any JDK 17+ keytool works. keytool asks for the password and your name, and it never shows the password. Then:
+- **Back up** `baileyscart-upload.jks` offline (for example on a USB drive kept apart from the PC), and keep the password in a password manager.
+- **If the key is lost or leaked**, uploads stop until Play support resets the upload key; the app itself is safe because Google holds the app-signing key.
+- **Create** `$HOME\BaileysCartKeys\upload-signing.properties` with exactly two lines and no password:
+
+  ```properties
+  storeFile=C:/Users/<you>/BaileysCartKeys/baileyscart-upload.jks
+  keyAlias=upload
+  ```
+
+### Project Lead: build and verify the signed bundle (each upload)
+
+In your own PowerShell window, from a clean checkout of the merged commit:
+
+```powershell
+cd <checkout>\android
+.\gradlew.bat clean :app:bundleRelease                     # unsigned reference
+Copy-Item app\build\outputs\bundle\release\app-release.aab $HOME\BaileysCartKeys\reference-unsigned.aab
+$env:BC_UPLOAD_SIGNING = "$HOME\BaileysCartKeys\upload-signing.properties"
+$env:BC_UPLOAD_STORE_PASSWORD = [Net.NetworkCredential]::new('', (Read-Host -AsSecureString 'Upload keystore password')).Password
+$env:BC_UPLOAD_KEY_PASSWORD = $env:BC_UPLOAD_STORE_PASSWORD   # keytool's default PKCS12 keystore uses one password
+.\gradlew.bat :app:bundleRelease                           # signed with the upload key
+Copy-Item app\build\outputs\bundle\release\app-release.aab $HOME\BaileysCartKeys\baileyscart-<versionCode>-signed.aab
+Remove-Item Env:BC_UPLOAD_SIGNING, Env:BC_UPLOAD_STORE_PASSWORD, Env:BC_UPLOAD_KEY_PASSWORD
+```
+
+The build fails if any of these hold:
+- the properties file or keystore is inside a Git worktree;
+- the properties file contains anything except `storeFile` and `keyAlias`;
+- a password variable is missing.
+
+Then verify in Git Bash. The script reads only the public certificate:
+
+```sh
+scripts/verify-signed-bundle.sh ~/BaileysCartKeys/baileyscart-<versionCode>-signed.aab ~/BaileysCartKeys/reference-unsigned.aab <evidence-dir>
+```
+
+It must print `VERDICT=PASS`: the signature verifies, there's exactly one signer, and the content is byte-identical to the unsigned reference. Record the upload-key SHA-256 it prints.
+
+### Project Lead: Play Console (first internal release)
+
+Play Console labels change from time to time; the steps are:
+1. **Create the app:** Bailey's Cart; app, free; accept the declarations.
+2. **Create an internal testing release:** under Testing, Internal testing. Accept **Play App Signing with a Google-generated key** (D3), upload the verified signed bundle, and add yourself and Joe as testers.
+3. **The upload confirms the app ID.** Play rejects a package name that another app already uses, so a successful first upload is the availability check for D1. If it's rejected, stop: the app ID needs a new decision before anything else changes.
+4. **Record both fingerprints** from App integrity (App signing). The upload-key fingerprint must match `verify-signed-bundle.sh`.
+5. **Download the Play-generated universal APK** from App bundle explorer, under the release's downloads, and run:
+
+   ```sh
+   scripts/check-release-isolation.sh <play-universal.apk> <evidence-dir>
+   "$ANDROID_HOME/build-tools/<version>/apksigner" verify --print-certs <play-universal.apk>
+   ```
+
+   The isolation check must pass, and the apksigner SHA-256 must equal the **app-signing** fingerprint.
+6. **Install on both phones** from the internal-testing opt-in link. The app opens and shows "The service isn't available yet."
+
+Steps 4–6 are the evidence for PL-PP-WP03-61, which stays NOT_RUN until they're done on real phones.
+
 ## Backend (WP-03 Slice 1)
 
 ```sh
@@ -171,12 +273,12 @@ Runs on `main` and `develop` are never cancelled or superseded by later runs, be
 The jobs are:
 
 1. Wrapper validation
-2. Android compile, lint and unit tests
-3. Clean repeat build: two independent clean builds. The `core:model` JAR must be byte-identical or the job fails (hard gate). The APK comparison only warns (informational for WP-00). Hashes go to notice annotations, the job summary and the `repeat-build-evidence` artifact.
+2. Android compile, lint and unit tests, plus the release bundle and its universal APK. Release isolation runs on the release APK and the universal APK, with the debug APK as positive control. The release bundle check (R3) runs with its two positive controls.
+3. Clean repeat build: two independent clean builds. The `core:model` JAR and (R3) the unsigned release bundle must be byte-identical or the job fails (hard gates). The APK comparison only warns (informational for WP-00). Hashes go to notice annotations, the job summary and the `repeat-build-evidence` artifact.
 4. Backend typecheck, tests and npm audit
 5. Backend emulator tests (WP-03 Slice 1 D2/D3), with the log uploaded as `emulator-test-evidence`
 6. osv-scanner plus CycloneDX SBOM
-7. gitleaks (full history and working tree)
+7. Signing key material scan (R3), then gitleaks (full history and working tree)
 8. Firebase guard
 9. `forge-gate`, which fails unless every upstream job succeeded
 

@@ -20,3 +20,8 @@ proofpoints_in_bc_family_sync_01_step2:
 scope_note_bc_play_ready_r1a: "BC-PLAY-READY-01 R1a (PL-authorized 2026-12-01): the family app, its encrypted storage and the Firebase client move to the main source set; emulator configuration stays debug-only and release has no hosted project yet. Local evidence; FORGE and GAI D4 pending."
 proofpoints_in_bc_play_ready_r1a:
   - PL-PP-WP03-47 (partial)
+scope_note_bc_play_ready_r3: "BC-PLAY-READY-01 R3 (PL-authorized 2026-12-06, D1-D6): permanent app ID and versions, optional upload signing outside every worktree, the unsigned release bundle checked against the scanned APK and made a repeat-build hard gate, and a signing-material scan. -61 is the Project Lead's manual Play and two-phone verification and stays NOT_RUN until done. Local evidence; FORGE and GAI D4 pending."
+proofpoints_in_bc_play_ready_r3:
+  - PL-PP-WP03-59 (partial)
+  - PL-PP-WP03-60 (partial)
+  - PL-PP-WP03-61 (planned)
