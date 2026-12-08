@@ -1,0 +1,8 @@
+{
+  "name": "@penningtonlabs/re2-absent",
+  "version": "0.0.0-bc-stub",
+  "description": "BC-SEC-NPM-REM02: re2 is deliberately not installed. Its only user, superstatic (the firebase-tools Hosting emulator), catches the require failure and uses JavaScript RegExp. Removing re2 removes node-gyp, the last consumer of tar 7, from the development tree. Development only; never deployed or loaded in production. Named @penningtonlabs/re2-absent (not re2) so no scanner mistakes it for the registry re2 package; installed at node_modules/re2 through the dependency key.",
+  "main": "index.js",
+  "license": "UNLICENSED",
+  "private": true
+}

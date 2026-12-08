@@ -206,59 +206,27 @@ npm audit --json > npm-audit.json || true
 node ../../scripts/check-npm-audit.mjs npm-audit.json package-lock.json
 ```
 
-The gate fails on every HIGH or CRITICAL finding, except the one pinned exception below. A missing or malformed report also fails. `scripts/check-osv-exceptions.mjs` pins these workflow steps.
+The gate fails on every HIGH or CRITICAL finding; no advisory is excepted. A missing or malformed report also fails. `scripts/check-osv-exceptions.mjs` pins these workflow steps, and there is no `osv-scanner.toml`, so the scanner ignores nothing.
 
-### Security exception: BC-SEC-NPM-DEC03 (expires 2027-01-15)
+### Retired: the `tar` exception (BC-SEC-NPM-DEC01 to DEC04), removed by BC-SEC-NPM-REM02
 
-One time-boxed, advisory-scoped exception is active. BC-SEC-NPM-DEC01 created it (PL, 2026-12-02, Track 3). BC-SEC-NPM-DEC02 renewed it on 2026-12-04 with its scope unchanged. BC-SEC-NPM-DEC03 (PL, 2026-12-05) added exactly one advisory, GHSA-9239-v992-p74f, with the same scope and the same expiry. The PL is its owner.
+From 2026-12-02 to REM02, one time-boxed exception allowed `tar@7.5.24` in the `firebase-tools` development tree (finally 21 HIGH and 1 MODERATE advisories, until 2027-01-15). BC-SEC-NPM-REM02 (PL authorization 2026-12-08) fixed the cause instead and retired the exception: the npm gate is back to the BC-SEC-REMEDIATE-01 no-exception evaluator, the osv allowlist is empty, and `backend/functions/osv-scanner.toml` is deleted. The DEC01–DEC04 audits are kept as fixtures that must now fail the gate.
 
-**DEC03 (2026-12-05):**
-- **Why:** the R2 post-merge FORGE run (47579882328) failed when GHSA-9239-v992-p74f (CVE-2026-140229, HIGH) reached the advisory data on 2026-12-05. It affects `tar` < 8.0.0 and is fixed only in 8.0.0, so 7.5.24 cannot be patched in range.
-- **Threat model:** a crafted archive can make `tar` allocate unbounded memory while decompressing, bypassing `maxDecompressionRatio` (denial of service). Here `tar` runs only in development tooling (`firebase-tools` extracting emulator downloads, and `node-gyp` building `re2`), on developer machines and CI runners, on archives fetched from those tools' own sources. No production path exists; the impact is a crashed or stalled tooling process.
-- **Also fixed, not excepted:** GHSA-3924-r96c-gp9w (LOW, `minimatch` 11.0.6–11.0.9) by a lockfile-only update of `glob`'s nested `minimatch` from 11.0.9 to 11.0.10, inside `glob` 14.0.6's own `^11.0.5` range.
-- **Evidence:** the real audit after the fix is `scripts/forge/tests/fixtures/npm-audit-bc-sec-npm-dec03.json`: `tar` is the only finding, with exactly the DEC02 advisories plus GHSA-9239-v992-p74f.
+**How `tar` 7 was removed (development dependencies only):**
 
-**Renewal check (2026-12-04):**
-- No upstream fix exists. `firebase-tools` 15.38.1 still requires `tar` `^7.5.21`, `node-gyp` 13.1.0 requires `^7.5.7`, and 7.5.24 is the last 7.x release.
-- The real audit lists exactly the 19 advisories DEC01 covered, all on `tar@7.5.24`. It is kept as `scripts/forge/tests/fixtures/npm-audit-bc-sec-npm-dec02.json`.
-
-**Follow-up (PL direction, 2026-12-04):**
-- A `tar@8.1.2` compatibility experiment is targeted for 2027-01-05.
-- If it fails, a proposal to isolate the emulator tooling is due by 2027-01-10.
-- Either outcome must be settled before 2027-01-15, when the gate fails again.
-
-| Item | Value |
-|---|---|
-| Package | `tar` **exactly 7.5.24**, in `backend/functions/package-lock.json` |
-| Scope | development only: `firebase-tools` → `tar`, and `firebase-tools` → `superstatic` → `re2` → `node-gyp` → `tar`. No production path |
-| npm audit gate | the 19 HIGH advisories listed in `APPROVED.ids` in `scripts/check-npm-audit.mjs` (the MODERATE GHSA-p96f-8xj2-g85p is non-blocking there) |
-| osv-scanner | 20 entries in `backend/functions/osv-scanner.toml`: the 19 HIGH IDs plus GHSA-p96f-8xj2-g85p |
-| Expiry | `2027-01-15T00:00:00Z`, enforced three ways: the npm gate fails at or after it, the osv policy step rejects an expired or later `ignoreUntil` (ceiling `MAX_UNTIL`), and osv-scanner stops ignoring the entries |
-
-**Why the exception is needed:**
-- No fixed `tar` 7.x release exists for these advisories; they are fixed only in `tar` 8.0.0 or later, one in 8.0.2 or later.
-- `firebase-tools` (through 15.38.1) and `node-gyp` 13.1.0 require `tar` `^7`.
-- Forcing `tar` 8.0.2 with an override breaks `node-gyp install` (`extract needs input or file`). This was GEP Track 1, which the PL rejected.
-
-**What still fails the gate:**
-- any other advisory, any CRITICAL finding, or a listed advisory re-rated CRITICAL;
-- `tar` at any other version;
-- a `tar` node that is not development-only, or one reachable outside `firebase-tools`;
-- `firebase-tools` moving to production dependencies;
-- expiry;
-- any scanner configuration change outside the policy.
-
-The tests in `scripts/forge/tests/security-exceptions.test.mjs` cover each case.
-
-**Removal:** remove the exception, returning the allowlists to empty, as soon as `firebase-tools` and `node-gyp` accept `tar` 8.0.2 or later, or at expiry. Renewing it needs a new PL decision.
-
-BC-SEC-REMEDIATE-01 retired the three exceptions that were due to expire at `2026-12-01T00:00:00Z`:
-
-| Advisory | Package | How it was retired |
+| Item | Setting | Why |
 |---|---|---|
-| GHSA-3g3m-2fjr-6pw4 | `glob` 10.5.0 | `@google-cloud/firestore` 9.4.1 (lockfile only) removed the production path. The npm override `glob` 14.0.6 (PL-approved, glob only) replaced the development copy. |
-| GHSA-g3hv-75wg-m249 | `minimatch` 9.0.9 | Removed with `glob` 10. `glob` 14.0.6 uses `minimatch` 11.0.9. The other copies (3.1.5, 5.1.9, 6.2.3) are outside the advisory's current range. |
-| GHSA-fc5q-39xc-vjpf | `picomatch` | GitHub withdrew the advisory on 2026-11-18. No dependency change was needed. |
+| `overrides.tar` | `"8.1.5"` (exact) | Every `tar` advisory is fixed in 8.x. `firebase-tools` uses `tar` only for `tar.create` in App Hosting deploys, which 8.1.5 supports. |
+| `devDependencies.re2` | `"file:stubs/re2"` | `node-gyp` 13.1.0 (the latest) cannot use `tar` 8: its streaming `tar.extract()` call fails with `extract needs input or file`. Its only route here was `re2`, an **optional** dependency of `superstatic` (the Hosting emulator). |
+| `overrides.re2` | `"$re2"` | Makes `superstatic` use the root stub. npm rejects a plain `file:` override at `npm ci`. |
+| `backend/functions/stubs/re2` | package `@penningtonlabs/re2-absent`: no dependencies, no scripts; `index.js` only throws `MODULE_NOT_FOUND` | `superstatic` catches the failed `require('re2')` and uses JavaScript `RegExp`. The unique name keeps scanners from matching registry `re2` advisories, which list every version from 0. |
+
+- **Tree:** `node-gyp`, `nan`, `install-artifact-from-github` and 15 more development-only packages leave the tree. `npm audit` and osv report no findings.
+- **Production unchanged:** a production-only install (`NODE_ENV=production npm ci`, as a functions deployment does) installs exactly the same 207 packages as before REM02, with or without `stubs/`.
+- **RegExp fallback exposure:** only Hosting rules with a `regex` key would be evaluated by `RegExp` instead of RE2, and only in the local emulator; production Firebase Hosting does not use `superstatic`. FORGE fails if `backend/firebase.json` gains a `regex` Hosting rule.
+- **Node:** `tar` 8.1.5 requires Node 22 or later. FORGE and the backend `engines` use 22.
+- **Pinned by FORGE:** `scripts/forge/tests/rem02-dependencies.test.mjs` (the overrides, the lockfile shape, the stub, production isolation and the fallback) and `scripts/forge/tests/security-exceptions.test.mjs` (the retired exception stays retired).
+- **Changing any of this** (another `tar` version, a real `re2`, removing the stub) is a dependency change that needs its own PL decision.
 
 ## CI (FORGE, GitHub Actions)
 
