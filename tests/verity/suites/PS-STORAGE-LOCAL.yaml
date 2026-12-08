@@ -24,3 +24,6 @@ proofpoints_in_bc_play_ready_r1a:
 scope_note_bc_play_ready_r2: "BC-PLAY-READY-01 R2 (PL-authorized 2026-12-04): leave family, remove member, delete account, the content purge and account-cleanup workers, and the device-side purge on the local Emulator Suite. Local evidence; FORGE and GAI D4 pending."
 proofpoints_in_bc_play_ready_r2:
   - PL-PP-WP03-57 (partial)
+scope_note_bc_play_ready_r4a: "BC-PLAY-READY-01 R4a (P11): physical-phone storage verification, hardware Keystore and DUR-4 (NOT_RUN until phones are connected)."
+proofpoints_in_bc_play_ready_r4a:
+  - PL-PP-WP03-67 (planned)

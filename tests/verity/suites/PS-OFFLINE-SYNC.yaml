@@ -24,3 +24,6 @@ scope_note_bc_family_sync_01_step2: "BC-FAMILY-SYNC-01 Step 2 adds the Android d
 proofpoints_in_bc_family_sync_01_step2:
   - PL-PP-WP03-42 (partial)
   - PL-PP-WP03-43 (partial)
+scope_note_bc_play_ready_r4a: "BC-PLAY-READY-01 R4: the two-physical-phone hosted acceptance (prepared in R4a; NOT_RUN until Gate C, deployment and account authorization)."
+proofpoints_in_bc_play_ready_r4a:
+  - PL-PP-WP03-66 (planned)

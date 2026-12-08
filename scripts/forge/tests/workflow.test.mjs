@@ -229,4 +229,17 @@ describe('FORGE workflow wiring (FORGE-FP-01)', () => {
     assert.equal(sec[g].if, undefined);
     assert.equal(sec[g]['continue-on-error'], undefined);
   });
+
+  test('R4a: the always-run Firebase guard job runs the guard and the hosting check, unconditionally (PL-PP-WP03-62, -65)', () => {
+    const steps = jobs['firebase-guard'].steps;
+    const guard = steps.find((s) => s.name === 'Firebase configuration guard (PL-PP-WP00-05, PL-PP-WP03-62)');
+    const hosting = steps.find((s) => s.name === 'Hosting site (PL-PP-WP03-65)');
+    assert.equal(guard?.run, 'bash scripts/check-no-real-firebase.sh');
+    assert.equal(hosting?.run, 'node scripts/check-hosting.mjs', 'template mode in CI; --deploy only before a deployment');
+    for (const s of [guard, hosting]) {
+      assert.equal(s.if, undefined);
+      assert.equal(s['continue-on-error'], undefined);
+    }
+    assert.equal(jobs['firebase-guard'].if, undefined);
+  });
 });

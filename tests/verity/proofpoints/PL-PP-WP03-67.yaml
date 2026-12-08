@@ -1,0 +1,27 @@
+# New in BC-PLAY-READY-01 R4a (PL decision P11, 2026-12-07): physical-phone storage verification.
+id: PL-PP-WP03-67
+name: "Encrypted storage on physical phones: the storage instrumented suite passes on physical ARM64 devices, the account key reports TRUSTED_ENVIRONMENT or STRONGBOX, and DUR-4 power loss during writes recovers to the last acknowledged commit"
+feature: "android/core/storage (KeyManager.securityLevel, EncryptionIsolationTest evidence line, DurabilityTest); docs/R4_HOSTED_RUNBOOK.md section 11"
+suite: PS-STORAGE-LOCAL
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: system
+slice: "BC-PLAY-READY-01 R4a (P11; no network or hosted project needed)"
+slice_coverage: "NOT_RUN. No physical phone was connected during R4a. DUR-4 needs a debug-only power-loss harness that does not exist yet (runbook section 11)."
+preconditions:
+  - "Physical Android phone with USB debugging, connected to the PL's PC"
+steps:
+  - "./gradlew --offline :core:storage:connectedDebugAndroidTest on each phone"
+  - "Record the KEYSTORE securityLevel evidence line and the device model, API level and ABI"
+  - "DUR-4 with the harness added at execution; forced power-off during writes; recovery check"
+expected:
+  - "All storage instrumented tests PASS; securityLevel TRUSTED_ENVIRONMENT or STRONGBOX; DUR-4 recovers to the last acknowledged commit (forced power-off limit recorded)"
+evidence:
+  - "Pending"
+depths:
+  D1: "n/a"
+  D2: "n/a"
+  D3: "NOT_RUN (physical phones)"
+  D4: "NOT_RUN (GAI)"
+status: "NOT_RUN: approved (P11); awaits connected phones"

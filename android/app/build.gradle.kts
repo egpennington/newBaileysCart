@@ -46,8 +46,9 @@ android {
         applicationId = "com.penningtonlabs.baileyscart"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0"
+        // R4a (PL P10, 2026-12-07): versionCode 1 / 0.1.0 is on the Play internal track.
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     signingConfigs {

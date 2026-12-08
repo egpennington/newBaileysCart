@@ -24,4 +24,9 @@ scope_note_bc_play_ready_r3: "BC-PLAY-READY-01 R3 (PL-authorized 2026-12-06, D1-
 proofpoints_in_bc_play_ready_r3:
   - PL-PP-WP03-59 (partial)
   - PL-PP-WP03-60 (partial)
-  - PL-PP-WP03-61 (planned)
+  - PL-PP-WP03-61 (partial)
+scope_note_bc_play_ready_r4a: "BC-PLAY-READY-01 R4a (PL-authorized 2026-12-07, P1-P11): the one approved hosted project in the Firebase guard, the Hosting site and App Links file checks, and the deployment-verification ProofPoint prepared for R4. Local evidence; FORGE and GAI D4 pending; Gate C CLOSED."
+proofpoints_in_bc_play_ready_r4a:
+  - PL-PP-WP03-62 (partial)
+  - PL-PP-WP03-63 (planned)
+  - PL-PP-WP03-65 (partial)

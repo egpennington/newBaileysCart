@@ -1,0 +1,134 @@
+/**
+ * BC-PLAY-READY-01 R4a unit tests: the approved hosted project constants (PL P1, P2), the "billing
+ * not offered" liability decision (PL P4; NC-168), and the function deployment options (region,
+ * instance caps, schedules; NC-171).
+ */
+import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, test } from "node:test";
+import { Timestamp } from "firebase-admin/firestore";
+import { BILLING_MODE_NOT_OFFERED, notOfferedBillingRecord, notOfferedLiability } from "../../src/billing/notOfferedProvider.js";
+import { combineLiability } from "../../src/domain/lifecycle.js";
+import { HOSTED_PROJECT_ID, HOSTED_REGION, isApprovedHostedRuntime } from "../../src/hostedProject.js";
+
+const config = JSON.parse(readFileSync(resolve("../../config/hosted-firebase.json"), "utf8")) as Record<string, unknown>;
+
+describe("approved hosted project (PL P1, P2)", () => {
+  test("the backend constants equal config/hosted-firebase.json", () => {
+    assert.equal(HOSTED_PROJECT_ID, config["projectId"]);
+    assert.equal(HOSTED_REGION, config["region"]);
+    assert.equal(HOSTED_REGION, "us-central1");
+  });
+
+  test("only a deployed runtime of exactly that project is the approved hosted runtime", () => {
+    assert.equal(isApprovedHostedRuntime({ GCLOUD_PROJECT: HOSTED_PROJECT_ID }), true);
+    assert.equal(isApprovedHostedRuntime({ GCP_PROJECT: HOSTED_PROJECT_ID }), true);
+    for (const env of [
+      {},
+      { GCLOUD_PROJECT: HOSTED_PROJECT_ID, FUNCTIONS_EMULATOR: "true" },
+      { GCLOUD_PROJECT: `${HOSTED_PROJECT_ID}-staging` },
+      { GCLOUD_PROJECT: HOSTED_PROJECT_ID.toUpperCase() },
+      { GCLOUD_PROJECT: "demo-newbaileyscart" },
+      { GCLOUD_PROJECT: "" },
+    ]) {
+      assert.equal(isApprovedHostedRuntime(env), false, JSON.stringify(env));
+    }
+  });
+});
+
+describe("billing not offered: liability decision (PL P4; NC-168)", () => {
+  const q = { familyId: "f", ownerUid: "o", purchaseRef: null };
+  const good = (): Record<string, unknown> => notOfferedBillingRecord(Timestamp.fromMillis(0), 1);
+
+  test("the record families.create writes is the only shape that yields NONE", () => {
+    assert.equal(notOfferedLiability(good(), q), "NONE");
+    assert.equal(combineLiability(notOfferedLiability(good(), q), "NONE"), "ZERO_VERIFIED");
+    const { createdAt: _c, schemaVersion: _s, ...minimal } = good();
+    assert.equal(notOfferedLiability(minimal, q), "NONE", "optional timestamps may be absent");
+  });
+
+  const bad: ReadonlyArray<readonly [string, Record<string, unknown> | undefined]> = [
+    ["missing", undefined],
+    ["empty", {}],
+    ["PENDING", { ...good(), purchaseState: "PENDING" }],
+    ["ACTIVE", { ...good(), purchaseState: "ACTIVE" }],
+    ["unknown state", { ...good(), purchaseState: "CANCELLED" }],
+    ["state wrong type", { ...good(), purchaseState: 0 }],
+    ["state null", { ...good(), purchaseState: null }],
+    ["purchaseRef string", { ...good(), purchaseRef: "x" }],
+    ["purchaseRef empty string", { ...good(), purchaseRef: "" }],
+    ["purchaseRef absent", (({ purchaseRef: _p, ...r }) => r)(good())],
+    ["billingMode absent", (({ billingMode: _b, ...r }) => r)(good())],
+    ["billingMode other", { ...good(), billingMode: "OFFERED" }],
+    ["billingMode case", { ...good(), billingMode: BILLING_MODE_NOT_OFFERED.toLowerCase() }],
+    ["extra field", { ...good(), orderId: "GPA.1" }],
+    ["createdAt string", { ...good(), createdAt: "2026-12-07" }],
+  ];
+  for (const [label, record] of bad) {
+    test(`fails closed: ${label}`, () => {
+      assert.equal(notOfferedLiability(record, q), "UNRESOLVED");
+    });
+  }
+
+  test("fails closed when the caller holds a purchase reference", () => {
+    assert.equal(notOfferedLiability(good(), { ...q, purchaseRef: "fake-paid-1" }), "UNRESOLVED");
+  });
+
+  test("a local PENDING or ACTIVE state can never combine to ZERO_VERIFIED", () => {
+    assert.equal(combineLiability("NONE", "PENDING"), "UNRESOLVED");
+    assert.equal(combineLiability("NONE", "ACTIVE"), "UNRESOLVED");
+  });
+});
+
+describe("function deployment options (NC-171 detector)", () => {
+  const src = readFileSync(resolve("src/index.ts"), "utf8");
+  const firstDefinition = Math.min(...["onCall(", "onSchedule("].map((t) => src.indexOf(t)).filter((i) => i >= 0));
+
+  test("setGlobalOptions sets the approved region and an instance cap before any function is defined", () => {
+    const at = src.indexOf("setGlobalOptions({ region: HOSTED_REGION, maxInstances: MAX_INSTANCES })");
+    assert.ok(at > 0 && at < firstDefinition, "setGlobalOptions precedes every definition");
+    assert.match(src, /export const MAX_INSTANCES = (\d+);/);
+    const cap = Number(/export const MAX_INSTANCES = (\d+);/.exec(src)?.[1]);
+    assert.ok(cap >= 1 && cap <= 10, `cap ${cap}`);
+  });
+
+  test("no function overrides the region or the instance cap", () => {
+    assert.equal((src.match(/\bregion\s*:/g) ?? []).length, 1);
+    assert.equal((src.match(/\bmaxInstances\s*:/g) ?? []).length, 2, "the global cap and the scheduled cap only");
+  });
+
+  test("exactly two schedules, both with the shared options: UTC, no scheduler retries, one instance, 300 s", () => {
+    assert.match(src, /SCHEDULE_OPTIONS = \{ timeZone: "Etc\/UTC", retryCount: 0, maxInstances: 1, timeoutSeconds: 300 \} as const;/);
+    const schedules = [...src.matchAll(/onSchedule\(\{ \.\.\.SCHEDULE_OPTIONS, schedule: "([^"]+)" \}/g)].map((m) => m[1]);
+    assert.deepEqual(schedules, ["every 15 minutes", "every 60 minutes"]);
+    assert.equal((src.match(/onSchedule\(/g) ?? []).length, 2);
+  });
+
+  test("every callable still uses the App Check options (R1a)", () => {
+    const calls = src.match(/onCall\(([A-Z_]+),/g) ?? [];
+    assert.equal(calls.length, 19, "19 callables at R4a");
+    assert.ok(calls.every((c) => c === "onCall(CALLABLE,"), JSON.stringify(calls));
+    assert.equal((src.match(/onCall\(/g) ?? []).length, calls.length);
+  });
+});
+
+describe("operator deletion CLI refuses any other project before touching the SDK", () => {
+  test("a real project other than the approved one, or emulator variables on a hosted run", async () => {
+    const { runOperatorDeletion } = await import("../../src/ops/cli.js");
+    const saved = { f: process.env["FIRESTORE_EMULATOR_HOST"], a: process.env["FIREBASE_AUTH_EMULATOR_HOST"] };
+    try {
+      delete process.env["FIRESTORE_EMULATOR_HOST"];
+      delete process.env["FIREBASE_AUTH_EMULATOR_HOST"];
+      await assert.rejects(runOperatorDeletion("someone-elses-project", "a@b.c", "a@b.c"), /refused: only/);
+      await assert.rejects(runOperatorDeletion("demo-x", "a@b.c", "a@b.c"), /needs FIRESTORE_EMULATOR_HOST/);
+      process.env["FIRESTORE_EMULATOR_HOST"] = "127.0.0.1:8080";
+      await assert.rejects(runOperatorDeletion(HOSTED_PROJECT_ID, "a@b.c", "a@b.c"), /emulator variables are set/);
+    } finally {
+      for (const [k, v] of [["FIRESTORE_EMULATOR_HOST", saved.f], ["FIREBASE_AUTH_EMULATOR_HOST", saved.a]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+});

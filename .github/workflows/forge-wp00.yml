@@ -503,7 +503,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: bash scripts/check-no-real-firebase.sh
+      # R4a (PL P6): demo-* only, plus the one approved project in config/hosted-firebase.json.
+      - name: Firebase configuration guard (PL-PP-WP00-05, PL-PP-WP03-62)
+        run: bash scripts/check-no-real-firebase.sh
+      # R4a: the Hosting site is safe to serve (template mode; --deploy is run before deploying).
+      - name: Hosting site (PL-PP-WP03-65)
+        run: node scripts/check-hosting.mjs
 
   # Always runs. Fails unless classify succeeded and the FULL-only jobs match the classified path.
   path-verdict:

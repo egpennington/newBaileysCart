@@ -12,9 +12,19 @@
  *
  * Failures: attempts + 1, backoff (retryDelayMs), the error code only (never the uid or a message
  * that could carry one), and FAILED_REVIEW with an error log after MAX_PROVIDER_ATTEMPTS.
+ *
+ * R4a (overlapping executions): account.delete runs processAccountDeletion inline while the hosted
+ * scheduler (scheduledWork.ts) may pick up the same record. Each record is therefore CLAIMED in a
+ * transaction (leaseId + leaseUntil) before any step runs; a second run that finds a live lease
+ * returns IN_PROGRESS and touches nothing. A failure is recorded only while this run still holds
+ * the lease, and only on a record that is still PENDING, so a run cannot mark a record another run
+ * already finished. WORK_LEASE_MS is longer than the scheduled function's timeout, so a lease
+ * outlives its holder only if that holder crashed; the next tick after expiry takes over, and every
+ * step is idempotent (a step already recorded is skipped; Auth "user not found" counts as done).
  */
 import type { DocumentReference, DocumentSnapshot, Firestore, Query } from "firebase-admin/firestore";
-import { Timestamp } from "firebase-admin/firestore";
+import { randomUUID } from "node:crypto";
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { logger } from "firebase-functions";
 import type { Clock } from "../domain/clock.js";
 import { MAX_PROVIDER_ATTEMPTS, retryDelayMs } from "../domain/lifecycle.js";
@@ -34,35 +44,69 @@ export interface DeletionWorkDeps {
   readonly failBefore?: (step: DeletionStep | "finalize") => void;
 }
 
-export type AccountDeletionOutcome = "COMPLETED" | "RETRY_SCHEDULED" | "FAILED_REVIEW" | "NOT_PENDING";
+export type AccountDeletionOutcome = "COMPLETED" | "RETRY_SCHEDULED" | "FAILED_REVIEW" | "NOT_PENDING" | "IN_PROGRESS";
+
+/** R4a: a claim outlives the scheduled function's 300 s timeout, so it only expires if its holder died. */
+export const WORK_LEASE_MS = 10 * 60 * 1000;
+
+/**
+ * Claim a PENDING record for this run. Returns the lease ID, "NOT_PENDING", or "IN_PROGRESS" when
+ * another run holds a live lease. Transactional, so two concurrent runs cannot both win.
+ */
+export async function claimWork(db: Firestore, ref: DocumentReference, nowMillis: number): Promise<string> {
+  const leaseId = randomUUID();
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists || snap.get("state") !== "PENDING") return "NOT_PENDING";
+    const until = snap.get("leaseUntil");
+    if (until instanceof Timestamp && until.toMillis() > nowMillis) return "IN_PROGRESS";
+    tx.update(ref, { leaseId, leaseUntil: Timestamp.fromMillis(nowMillis + WORK_LEASE_MS) });
+    return leaseId;
+  });
+}
+
+const RELEASE_LEASE = { leaseId: FieldValue.delete(), leaseUntil: FieldValue.delete() };
 
 const errorCode = (err: unknown): string => {
   const code = (err as { code?: unknown })?.code;
   return typeof code === "string" && /^[A-Za-z0-9_/.-]{1,64}$/.test(code) ? code : "ERROR";
 };
 
-async function recordFailure(ref: DocumentReference, attempts: number, code: string, nowMillis: number, log: WorkLog, kind: string): Promise<"RETRY_SCHEDULED" | "FAILED_REVIEW"> {
-  const next = attempts + 1;
-  const review = next >= MAX_PROVIDER_ATTEMPTS;
-  await ref.update({
-    attempts: next,
-    lastErrorCode: code,
-    lastAttemptAt: Timestamp.fromMillis(nowMillis),
-    nextAttemptAt: Timestamp.fromMillis(nowMillis + retryDelayMs(next)),
-    ...(review ? { state: "FAILED_REVIEW" } : {}),
+/**
+ * Record a failure, but only while `leaseId` still holds the claim on a PENDING record (R4a): a run
+ * whose lease was taken over, or whose record another run already finished, writes nothing.
+ */
+async function recordFailure(db: Firestore, ref: DocumentReference, leaseId: string, code: string, nowMillis: number, log: WorkLog, kind: string): Promise<"RETRY_SCHEDULED" | "FAILED_REVIEW" | "IN_PROGRESS"> {
+  const result = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists || snap.get("state") !== "PENDING" || snap.get("leaseId") !== leaseId) return null;
+    const attempts = snap.get("attempts");
+    const next = (typeof attempts === "number" && Number.isInteger(attempts) && attempts >= 0 ? attempts : 0) + 1;
+    const review = next >= MAX_PROVIDER_ATTEMPTS;
+    tx.update(ref, {
+      attempts: next,
+      lastErrorCode: code,
+      lastAttemptAt: Timestamp.fromMillis(nowMillis),
+      nextAttemptAt: Timestamp.fromMillis(nowMillis + retryDelayMs(next)),
+      ...RELEASE_LEASE,
+      ...(review ? { state: "FAILED_REVIEW" } : {}),
+    });
+    return { next, review };
   });
-  if (review) log(`${kind} needs operator review`, { record: ref.id, attempts: next, code });
-  return review ? "FAILED_REVIEW" : "RETRY_SCHEDULED";
+  if (result === null) return "IN_PROGRESS";
+  if (result.review) log(`${kind} needs operator review`, { record: ref.id, attempts: result.next, code });
+  return result.review ? "FAILED_REVIEW" : "RETRY_SCHEDULED";
 }
 
 export async function processAccountDeletion(deps: DeletionWorkDeps, ref: DocumentReference): Promise<AccountDeletionOutcome> {
   const log = deps.log ?? defaultLog;
+  const leaseId = await claimWork(deps.db, ref, deps.clock.nowMillis());
+  if (leaseId === "NOT_PENDING" || leaseId === "IN_PROGRESS") return leaseId;
   const snap = await ref.get();
-  if (!snap.exists || snap.get("state") !== "PENDING") return "NOT_PENDING";
   const uid = snap.get("uid");
   const familyIds = snap.get("familyIds");
   if (typeof uid !== "string" || uid === "" || !Array.isArray(familyIds)) {
-    return recordFailure(ref, (snap.get("attempts") as number) ?? 0, "MALFORMED_RECORD", deps.clock.nowMillis(), log, "account deletion");
+    return recordFailure(deps.db, ref, leaseId, "MALFORMED_RECORD", deps.clock.nowMillis(), log, "account deletion");
   }
   const steps = { ...(snap.get("steps") as Record<DeletionStep, boolean>) };
   try {
@@ -80,7 +124,7 @@ export async function processAccountDeletion(deps: DeletionWorkDeps, ref: Docume
     await ref.set(completedRecordDoc(snap.get("requestedAt"), deps.clock.nowMillis()));
     return "COMPLETED";
   } catch (err) {
-    return recordFailure(ref, (snap.get("attempts") as number) ?? 0, errorCode(err), deps.clock.nowMillis(), log, "account deletion");
+    return recordFailure(deps.db, ref, leaseId, errorCode(err), deps.clock.nowMillis(), log, "account deletion");
   }
 }
 
@@ -119,7 +163,7 @@ export interface PurgeDeps {
   readonly failBeforeRecord?: () => void;
 }
 
-export type PurgeOutcome = "PURGED" | "RETRY_SCHEDULED" | "FAILED_REVIEW" | "NOT_PENDING";
+export type PurgeOutcome = "PURGED" | "RETRY_SCHEDULED" | "FAILED_REVIEW" | "NOT_PENDING" | "IN_PROGRESS";
 
 const BATCH = 400;
 
@@ -150,8 +194,9 @@ function minimalFamily(family: DocumentSnapshot, nowMillis: number): Record<stri
 export async function purgeFamily(deps: PurgeDeps, jobRef: DocumentReference): Promise<PurgeOutcome> {
   const { db } = deps;
   const log = deps.log ?? defaultLog;
+  const leaseId = await claimWork(db, jobRef, deps.clock.nowMillis());
+  if (leaseId === "NOT_PENDING" || leaseId === "IN_PROGRESS") return leaseId;
   const job = await jobRef.get();
-  if (!job.exists || job.get("state") !== "PENDING") return "NOT_PENDING";
   const attempts = (job.get("attempts") as number | undefined) ?? 0;
   const familyId = jobRef.id;
   const familyRef = db.doc(paths.family(familyId));
@@ -159,7 +204,7 @@ export async function purgeFamily(deps: PurgeDeps, jobRef: DocumentReference): P
     const family = await familyRef.get();
     // Fail closed: content is deleted only for a family that is DELETION_PENDING (never ACTIVE).
     if (!family.exists || family.get("lifecycleState") !== "DELETION_PENDING") {
-      await jobRef.update({ state: "FAILED_REVIEW", lastErrorCode: "NOT_DELETION_PENDING", attempts: attempts + 1 });
+      await jobRef.update({ state: "FAILED_REVIEW", lastErrorCode: "NOT_DELETION_PENDING", attempts: attempts + 1, ...RELEASE_LEASE });
       log("family purge refused: family is not DELETION_PENDING", { record: familyId });
       return "FAILED_REVIEW";
     }
@@ -177,10 +222,10 @@ export async function purgeFamily(deps: PurgeDeps, jobRef: DocumentReference): P
     deps.failBeforeRecord?.();
     const nowMillis = deps.clock.nowMillis();
     await familyRef.set(minimalFamily(family, nowMillis));
-    await jobRef.update({ state: "DONE", completedAt: Timestamp.fromMillis(nowMillis), attempts: attempts + 1, lastErrorCode: null });
+    await jobRef.update({ state: "DONE", completedAt: Timestamp.fromMillis(nowMillis), attempts: attempts + 1, lastErrorCode: null, ...RELEASE_LEASE });
     return "PURGED";
   } catch (err) {
-    return recordFailure(jobRef, attempts, errorCode(err), deps.clock.nowMillis(), log, "family purge");
+    return recordFailure(db, jobRef, leaseId, errorCode(err), deps.clock.nowMillis(), log, "family purge");
   }
 }
 

@@ -8,6 +8,7 @@ import { strict as assert } from "node:assert";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, test } from "node:test";
+import type { Firestore } from "firebase-admin/firestore";
 import { decideBinding, isPlausiblePurchaseToken, precheckBinding } from "../../src/billing/binding.js";
 import { B1_SYNTHETIC_BILLING_CONFIG } from "../../src/billing/config.js";
 import { FakeBillingProvider } from "../../src/billing/fakeProvider.js";
@@ -307,9 +308,12 @@ describe("internal purchase verification (PL-PP-WP03-36)", () => {
   });
 });
 
+/** selectBillingProvider only hands `db` to the NOT_OFFERED provider; these cases never read it. */
+const NO_DB = {} as Firestore;
+
 describe("provider isolation: live provider use is impossible in B1 (PL-PP-WP03-33)", () => {
   test("only the Functions emulator with a demo- project selects the fake", () => {
-    assert.equal(selectBillingProvider({ FUNCTIONS_EMULATOR: "true", GCLOUD_PROJECT: "demo-newbaileyscart" }).source, "FAKE_PROVIDER");
+    assert.equal(selectBillingProvider({ FUNCTIONS_EMULATOR: "true", GCLOUD_PROJECT: "demo-newbaileyscart" }, NO_DB).source, "FAKE_PROVIDER");
     for (const env of [
       {},
       { FUNCTIONS_EMULATOR: "true" },
@@ -318,8 +322,13 @@ describe("provider isolation: live provider use is impossible in B1 (PL-PP-WP03-
       { GCLOUD_PROJECT: "demo-x" },
       { FUNCTIONS_EMULATOR: "1", GCLOUD_PROJECT: "demo-x" },
       { FUNCTIONS_EMULATOR: "true", GCLOUD_PROJECT: "xdemo-" },
+      // R4a: the approved hosted project ID gets NOT_OFFERED only outside the emulator.
+      { FUNCTIONS_EMULATOR: "true", GCLOUD_PROJECT: "penningtonlabs-baileyscart" },
+      { GCLOUD_PROJECT: "penningtonlabs-baileyscart-2" },
+      { GCLOUD_PROJECT: "Penningtonlabs-baileyscart" },
+      { GCLOUD_PROJECT: " penningtonlabs-baileyscart" },
     ]) {
-      assert.equal(selectBillingProvider(env), unavailableBillingProvider, JSON.stringify(env));
+      assert.equal(selectBillingProvider(env, NO_DB), unavailableBillingProvider, JSON.stringify(env));
       assert.equal(isEmulatorDemoRuntime(env), false);
     }
   });

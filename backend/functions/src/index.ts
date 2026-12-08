@@ -21,7 +21,11 @@
 import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
+import { setGlobalOptions } from "firebase-functions/v2";
 import { onCall } from "firebase-functions/v2/https";
+import { onSchedule } from "firebase-functions/v2/scheduler";
+import { HOSTED_REGION } from "./hostedProject.js";
+import { runDeletionTick, runLifecycleTick } from "./workers/scheduledWork.js";
 import type { BillingProvider } from "./billing/provider.js";
 import { selectBillingProvider } from "./billing/selectProvider.js";
 import { runCallable } from "./callable/adapter.js";
@@ -50,9 +54,14 @@ import {
 } from "./commands/familySync.js";
 import { systemClock } from "./domain/clock.js";
 
+// R4a (PL P2, P3): one region for every function, and an instance cap so a fault or abuse cannot
+// scale without bound (cost control; Google budgets alert but do not cap). Before any definition.
+export const MAX_INSTANCES = 10;
+setGlobalOptions({ region: HOSTED_REGION, maxInstances: MAX_INSTANCES });
+
 initializeApp();
 const db = getFirestore();
-const provider: BillingProvider = selectBillingProvider(process.env);
+const provider: BillingProvider = selectBillingProvider(process.env, db);
 /** R1a: App Check enforced except in the demo emulator (callable/appCheck.ts). */
 const CALLABLE = callableOptions(process.env);
 const deps = { db, clock: systemClock, provider };
@@ -131,3 +140,17 @@ const deleteAccount = accountDeleteHandler({ db, clock: systemClock, provider, a
 export const membersLeave = onCall(CALLABLE, (request) => runCallable("members.leave", request, leaveFamily));
 export const membersRemove = onCall(CALLABLE, (request) => runCallable("members.remove", request, removeMember));
 export const accountDelete = onCall(CALLABLE, (request) => runCallable("account.delete", request, deleteAccount));
+
+// BC-PLAY-READY-01 R4a: hosted scheduling of the R2 deletion and the WP-03 recovery-deadline work
+// (workers/scheduledWork.ts). One instance each, no scheduler retries (the records carry their own
+// backoff), and a timeout shorter than the deletion lease (WORK_LEASE_MS). UTC schedules.
+export const SCHEDULE_OPTIONS = { timeZone: "Etc/UTC", retryCount: 0, maxInstances: 1, timeoutSeconds: 300 } as const;
+const authPort = firebaseAuthPort(getAuth());
+
+export const scheduledDeletionWork = onSchedule({ ...SCHEDULE_OPTIONS, schedule: "every 15 minutes" }, async () => {
+  await runDeletionTick({ db, clock: systemClock, auth: authPort });
+});
+
+export const scheduledLifecycleWork = onSchedule({ ...SCHEDULE_OPTIONS, schedule: "every 60 minutes" }, async () => {
+  await runLifecycleTick({ db, clock: systemClock, provider });
+});

@@ -1,0 +1,26 @@
+# New in BC-PLAY-READY-01 R4a (PL authorization 2026-12-07). Prepared only: the R4 real-phone acceptance.
+id: PL-PP-WP03-66
+name: "Mom and Joe share Milk on two physical phones through hosted Firebase: Play-installed versionCode 2, sign-up with email verification, family, invite by link and code, preview and join, Milk both ways, restart, offline edits, revocation wipe, third-household isolation, leave, remove and account deletion, App Check enforced for callables and Firestore"
+feature: "Release HostedEnvironment (R4b); hosted backend (PL-PP-WP03-63); docs/R4_HOSTED_RUNBOOK.md"
+suite: PS-OFFLINE-SYNC
+risk: critical
+owner: PL
+independent_reviewer: GAI
+level: system
+slice: "BC-PLAY-READY-01 R4 (hosted, two physical phones)"
+slice_coverage: "NOT_RUN. Needs Gate C, deployment, real tester accounts (not yet authorized) and two physical phones."
+preconditions:
+  - "PL-PP-WP03-63 PASS; versionCode 2 on the internal track; real accounts authorized"
+steps:
+  - "Run the R4 real-device acceptance criteria 1 to 10 with screenshots and log excerpts"
+  - "Enable Firestore (and, if available, Auth) App Check enforcement; repeat the list read and a tokenless read"
+expected:
+  - "Every acceptance criterion met; Milk visible on the other phone in under 10 seconds; tokenless requests rejected with enforcement ON (monitoring results do not count)"
+evidence:
+  - "Pending"
+depths:
+  D1: "n/a"
+  D2: "n/a"
+  D3: "NOT_RUN (two physical phones, hosted)"
+  D4: "NOT_RUN (GAI)"
+status: "NOT_RUN: prepared; awaits Gate C, deployment, account authorization and two phones"

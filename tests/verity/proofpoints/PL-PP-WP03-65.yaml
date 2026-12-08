@@ -1,0 +1,29 @@
+# New in BC-PLAY-READY-01 R4a (PL authorization 2026-12-07, decisions P7, P8; PL requirements 1, 2).
+id: PL-PP-WP03-65
+name: "Public web pages and App Links: privacy and account-deletion pages under Pennington Labs with a deletion request path that needs no app; the /join page never sends or keeps the invite fragment; a strict CSP and no referrer; assetlinks.json names exactly the Play app-signing fingerprint, never the upload key"
+feature: "backend/hosting/public; backend/firebase.json hosting; scripts/check-hosting.mjs; scripts/make-assetlinks.mjs; config/signing-fingerprints.json; backend/functions/src/ops (operator deletion); scripts/ops/delete-account.mjs"
+suite: PS-BUILD-SUPPLY-CHAIN
+risk: high
+owner: CODI
+independent_reviewer: GAI
+level: system
+slice: "BC-PLAY-READY-01 R4a (local; nothing hosted)"
+slice_coverage: "PARTIAL. Static site and generator verified; operator deletion verified on the emulators. Contact email, effective date, domain and the app-signing fingerprint await the PL (R4b); serving, headers and App Links verification on the hosted domain are NOT_RUN. Outstanding R4b requirement (PL 2026-12-08): the security headers were absent in the local Hosting emulator (with and without BC-SEC-NPM-REM02), so they are unverified until checked on the hosted domain (runbook section 6)."
+preconditions:
+  - "R4a tree"
+steps:
+  - "node scripts/check-hosting.mjs (template) and --deploy (must refuse in R4a)"
+  - "scripts/forge/tests/r4a-hosted.test.mjs hosting and App Links cases; negative controls NC-173, NC-174, NC-175"
+  - "Emulator: operator deletion by email (member, owner, unknown address, mismatched confirmation)"
+expected:
+  - "Template PASS; --deploy refuses the placeholders, the missing domain and the missing assetlinks.json"
+  - "Every NC-173/174/175 mutation FAILs the check"
+  - "Operator deletion runs the account.delete path; output has the hashed record ID only"
+evidence:
+  - "C:/dev/bc-r4a-evidence (check outputs, FORGE self-test log, emulator log, nc/NC-173..175)"
+depths:
+  D1: "n/a"
+  D2: "local PASS: check-hosting template PASS, --deploy refused as required; hosting and App Links self-tests PASS; operator deletion emulator tests PASS; NC-173, NC-174, NC-175 CAUGHT"
+  D3: "NOT_RUN (hosted domain)"
+  D4: "NOT_RUN (GAI)"
+status: "PARTIAL: local D2 PASS; FORGE and GAI D4 pending; PL content approval and hosting NOT_RUN"

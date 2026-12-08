@@ -122,6 +122,15 @@ const nonterminalOwned = async (uid: string): Promise<number> =>
 
 // ---------------------------------------------------------------------------------------------
 
+
+/** R4a: families.create writes the explicit NOT_OFFERED record; "no billing effect" means it is unchanged. */
+async function assertBillingAsCreated(familyId: string): Promise<void> {
+  const rec = (await db.doc(`familyBilling/${familyId}`).get()).data();
+  assert.equal(rec?.["purchaseState"], "NONE");
+  assert.equal(rec?.["purchaseRef"], null);
+  assert.equal(rec?.["billingMode"], "NOT_OFFERED");
+}
+
 describe("paid-closure saga with authoritative verification (PL-PP-WP03-34)", () => {
   test("close freezes access, cancel + refresh verifies, CLOSING starts the 30-day clock; entitlement is not ended by it", async () => {
     const b = new B1();
@@ -321,7 +330,7 @@ describe("RTDN processing: hint only, deduplicated, order-independent (PL-PP-WP0
     assert.deepEqual(d, { kind: "UNBOUND_PURCHASE" });
     assert.equal(await snapshotState(uid, familyId), before);
     assert.equal((await db.doc(`purchaseBindings/${purchaseTokenRef(token)}`).get()).exists, false);
-    assert.equal((await db.doc(`familyBilling/${familyId}`).get()).exists, false);
+    await assertBillingAsCreated(familyId);
     assert.equal((await familyDoc(familyId))["lifecycleState"], "UNENTITLED_AWAITING_PAYMENT");
     assert.equal(b.api.calls.length, 0, "no provider call for an unbound token");
   });
@@ -463,7 +472,7 @@ describe("internal purchase binding and reservation reconciliation (PL-PP-WP03-3
     }
     assert.equal(await snapshotState(a.uid, a.familyId), stateA);
     assert.equal(await snapshotState(c.uid, c.familyId), stateC);
-    assert.equal((await db.doc(`familyBilling/${a.familyId}`).get()).exists, false);
+    await assertBillingAsCreated(a.familyId);
     assert.equal((await db.doc(`purchaseBindings/${purchaseTokenRef(tokenA)}`).get()).exists, false);
   });
 

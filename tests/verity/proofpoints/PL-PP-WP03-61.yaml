@@ -26,10 +26,12 @@ expected:
   - "Play universal APK: isolation PASS; its signer SHA-256 equals the app-signing certificate and differs from the upload key"
   - "Both phones: installed from Play; the app shows 'The service isn't available yet.'"
 evidence:
-  - "Pending: Project Lead evidence folder with verify-signed-bundle output, Play Console fingerprints, the Play universal APK checks and phone screenshots"
+  - "C:/dev/bc-play-sign-evidence (CODI, 2026-12-07): verify-signed-bundle.sh VERDICT=PASS on baileyscart-1-signed.aab (SHA-256 c240fcff...96f0); upload-key SHA-256 D8:8E:3E:2E:...:85:94; 333 content entries byte-identical to the unsigned reference from develop@f9fd37d"
+  - "PL-reported (2026-12-07; CODI did not observe the device): versionCode 1 installed from the internal track on ONE physical phone and showed the fail-closed screen. Record: C:/dev/bc-play-sign-evidence/PLAY_INTERNAL_FIRST_DEVICE_2026-12-07.md; decision register BC-R4-PLAY-V1"
+  - "Pending: second phone; Play Console app-signing fingerprint; the Play universal APK checks"
 depths:
   D1: "n/a"
   D2: "n/a"
-  D3: "NOT_RUN (two physical phones)"
+  D3: "PARTIAL: one physical phone (PL-reported); second phone and Play-delivered APK checks NOT_RUN"
   D4: "NOT_RUN (GAI)"
-status: "NOT_RUN: prepared; awaits the PL's upload key, a separately approved upload and two physical phones"
+status: "PARTIAL: signed bundle verified; Play accepted the package (first upload succeeded); first-device install and fail-closed launch PL-reported; NOT complete: second phone, app-signing fingerprint and Play-delivered APK checks pending"

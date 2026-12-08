@@ -229,7 +229,7 @@ describe("families.create: idempotency (API §5; PP-25)", () => {
 });
 
 describe("families.create: atomic rollback (membership and reverse index)", () => {
-  const steps: CreateWriteStep[] = ["family", "ownerMember", "userOwnerClaim", "reverseMembership", "trialLedger", "idempotency"];
+  const steps: CreateWriteStep[] = ["family", "billing", "ownerMember", "userOwnerClaim", "reverseMembership", "trialLedger", "idempotency"];
   for (const failAt of steps) {
     test(`failure before writing ${failAt}: no records persist, and a retry then succeeds`, async () => {
       const uid = uniqueUid(`rollback-${failAt}`);
