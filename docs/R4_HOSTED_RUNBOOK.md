@@ -17,18 +17,18 @@ BC-PLAY-READY-01 R4. Prepared in R4a (2026-12-07) under the PL decisions P1 to P
 
 ## 2. Signing certificates: which fingerprint goes where (PL requirement 1)
 
-Three certificates exist. Only their public SHA-256 fingerprints are ever recorded (`config/signing-fingerprints.json`).
+Three certificates exist. Only their public fingerprints are ever recorded (`config/signing-fingerprints.json`). **Correction (PL, 2026-12-08):** the Google Cloud API key's Android restriction takes the **SHA-1**; Firebase App Check and App Links take the **SHA-256**. Both come from the **Play app-signing** certificate, never the upload certificate.
 
 | Certificate | Signs | Fingerprint source | Used for |
 |---|---|---|---|
 | **Upload key** (PL-held, `baileyscart-upload.jks`) | Only the bundle we upload to Play | Recorded 2026-12-07: `D8:8E:3E:2E:…:85:94` | Play accepts our uploads. Nothing in Firebase or App Links. |
-| **Play app-signing key** (Google-held) | Every APK Google Play installs on a phone | Play Console > Test and release > App integrity > App signing key certificate, SHA-256 | (a) the API key's Android-app restriction, (b) the Firebase Android app's SHA-256 (App Check Play Integrity), (c) `assetlinks.json` |
+| **Play app-signing key** (Google-held) | Every APK Google Play installs on a phone | Play Console > Test and release > App integrity > App signing key certificate: **SHA-1** and **SHA-256** | **SHA-1:** (a) the API key's Android-app restriction. **SHA-256:** (b) the Firebase Android app's fingerprint (App Check Play Integrity), (c) `assetlinks.json` |
 | **Debug key** (Android SDK) | Local debug builds | not recorded | Nothing hosted. Debug builds use the emulators only. |
 
-- **API key restriction:** Android apps `com.penningtonlabs.baileyscart` + the app-signing fingerprint. The upload fingerprint is not added: under the strict App Check policy (P5), an upload-signed sideloaded build cannot obtain App Check tokens anyway, so allowing it on the key would widen the key without enabling anything.
-- **App Check:** register the app-signing fingerprint on the Firebase Android app. Play Integrity's app recognition is tied to Play distribution, not to a fingerprint we choose.
-- **App Links:** `scripts/make-assetlinks.mjs` writes exactly the app-signing fingerprint and refuses the upload key (NC-173).
-- Record the app-signing fingerprint in `config/signing-fingerprints.json` (`appSigningKeySha256`) in R4b. It is public.
+- **API key restriction:** Android apps `com.penningtonlabs.baileyscart` + the app-signing **SHA-1** fingerprint (Google Cloud accepts only SHA-1 here). The upload fingerprint is not added: under the strict App Check policy (P5), an upload-signed sideloaded build cannot obtain App Check tokens anyway, so allowing it on the key would widen the key without enabling anything.
+- **App Check:** register the app-signing **SHA-256** fingerprint on the Firebase Android app. Play Integrity's app recognition is tied to Play distribution, not to a fingerprint we choose.
+- **App Links:** `scripts/make-assetlinks.mjs` writes exactly the app-signing **SHA-256** fingerprint and refuses the upload key (NC-173).
+- Record both app-signing fingerprints in `config/signing-fingerprints.json` (`appSigningKeySha256`, `appSigningKeySha1`) in R4b. They are public.
 
 ## 3. Cost controls (P3)
 
@@ -57,8 +57,9 @@ Expected bill at two phones: $0 to $2 a month.
 5. Project settings > Add app > Android, package `com.penningtonlabs.baileyscart`; add the **Play app-signing** SHA-256. Do **not** download `google-services.json` into any worktree (the guard fails on it); read the app ID and API key from the console instead.
 6. App Check > Apps > Android: Play Integrity provider. Set the strict policy (P5): app recognized by Play, device integrity required.
 7. Play Console > App integrity > Play Integrity API: link the Google Cloud project.
-8. Google Cloud console > APIs & Services > Credentials > the Android API key: application restriction Android apps (package + app-signing SHA-256); API restrictions to the APIs the app uses (Identity Toolkit, Token Service, Cloud Firestore, Firebase App Check). Record the restriction in the evidence.
-9. Give CODI only the public values: project ID, Android app ID, API key, app-signing fingerprint. Never service-account keys.
+8. Google Cloud console > APIs & Services > Credentials > the Android API key: application restriction Android apps (package + **app-signing SHA-1**); API restrictions to the APIs the app uses (Identity Toolkit, Token Service, Cloud Firestore, Firebase App Check). Record the restriction in the evidence.
+9. Hosting > Add custom domain: `baileyscart.com` (PL P7, 2026-12-08; canonical product domain). Add the DNS records Firebase shows at the domain registrar and wait for verification and the certificate. **Do not deploy Hosting**: deployment stays blocked until the public-page values are approved.
+10. Give CODI only the public values: project ID, Android app ID, API key, app-signing SHA-256 and SHA-1. Never service-account keys.
 
 ## 5. Deploy (PL runs it, logged in as themself)
 

@@ -26,5 +26,5 @@ depths:
   D1: "n/a"
   D2: "local PASS: full emulator suite 490/491 with the one failure an R4a test assertion (fixed; affected suites 50/50 on rerun); NC-169, NC-170 CAUGHT on attempt 2 (attempt-1 mutations did not compile; INVALID records kept)"
   D3: "NOT_RUN (hosted)"
-  D4: "NOT_RUN (GAI)"
-status: "PARTIAL: local D2 PASS on the emulators; FORGE and GAI D4 pending; hosted measurement NOT_RUN"
+  D4: "PASS/GO (GAI, R4a PR #48, PL-relayed)"
+status: "PARTIAL: local D2 PASS on the emulators; D3 FORGE PASS; D4 GAI PASS/GO; hosted measurement NOT_RUN | R4a merged (develop@f4eb762): FORGE D3 PASS (PR run 48002032717 12/12; post-merge run 48008184155 12/12); GAI D4 PASS/GO (PL-relayed; report to be filed)"

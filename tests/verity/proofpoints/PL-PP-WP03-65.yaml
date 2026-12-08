@@ -25,5 +25,5 @@ depths:
   D1: "n/a"
   D2: "local PASS: check-hosting template PASS, --deploy refused as required; hosting and App Links self-tests PASS; operator deletion emulator tests PASS; NC-173, NC-174, NC-175 CAUGHT"
   D3: "NOT_RUN (hosted domain)"
-  D4: "NOT_RUN (GAI)"
-status: "PARTIAL: local D2 PASS; FORGE and GAI D4 pending; PL content approval and hosting NOT_RUN"
+  D4: "PASS/GO (GAI, R4a PR #48, PL-relayed)"
+status: "PARTIAL: local D2 PASS; D3 FORGE PASS; D4 GAI PASS/GO; PL content approval and hosting NOT_RUN | R4a merged (develop@f4eb762): FORGE D3 PASS (PR run 48002032717 12/12; post-merge run 48008184155 12/12); GAI D4 PASS/GO (PL-relayed; report to be filed)"

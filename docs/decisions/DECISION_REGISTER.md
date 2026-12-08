@@ -462,6 +462,21 @@ Source: "CODI — REM02 FINAL APPROVAL & R4a RESUMPTION" (penguinPrime, 2026-12-
 | BC-R4b-OPEN-2 | **Outstanding R4b requirement:** verify the Hosting security headers on the hosted domain; the local Hosting emulator does not return them (runbook section 6, PL-PP-WP03-65). | PL | 2026-12-08 | This authorization |
 | WP03-S3B-B2B3-GATE (reaffirmed) | **Gate C remains CLOSED.** No cloud creation, billing activation or deployment; no R4a merge without separate PL approval. | PL | 2026-12-08 | This authorization |
 
+### BC-PLAY-READY-01 R4b authorization (register v1.26)
+
+Source: "CODI — R4b PL AUTHORIZATION" (penguinPrime, 2026-12-08), after CipherMuse review. Baseline `develop@f4eb762` (R4a, PR #48, GAI PASS/GO; post-merge FORGE 48008184155 SUCCESS 12/12).
+
+| ID | Decision | Owner | Date | Source |
+|---|---|---|---|---|
+| BC-R4a-MERGED | R4a merged as `develop@f4eb762`; GAI D4 PASS/GO (PL-relayed); post-merge FORGE 48008184155 SUCCESS 12/12. REM02 post-merge FORGE 48001279747 SUCCESS 12/12. DEC04 PR #49 **closed unmerged** (supersedes the v1.25 wording "to be closed"). | PL | 2026-12-08 | R4a final approval |
+| BC-R4-P7-DOMAIN | **P7 decided:** `https://baileyscart.com` (PL-purchased for five years) is the permanent canonical product domain for Hosting, invite links, App Links, and the privacy and account-deletion pages. Firebase Hosting serves it. | PL | 2026-12-08 | This authorization |
+| BC-R4b-BRAND | Branding approved: the bulldog-in-cart artwork (generated with ChatGPT for Bailey's Cart; OpenAI Terms of Use permit commercial use, subject to applicable law and third-party rights). Adaptations approved: transparent corners for web icons; frameless Play icon; adaptive launcher icon on white; monochrome icon; Bailey's green theme; web manifest name and short name "Bailey's Cart", display `browser`; CSP addition `manifest-src 'self'`; Pillow in an isolated temporary environment; visual previews for PL approval. The master artwork and supplied favicon assets are preserved. | PL | 2026-12-08 | This authorization |
+| BC-R4b-AUTH | **R4b feature-branch implementation authorized** from `develop@f4eb762`. | PL | 2026-12-08 | This authorization |
+| BC-R4b-GATE-C | **Gate C OPEN only for PL-controlled initial Firebase provisioning:** project `penningtonlabs-baileyscart` (subject to availability), Google Analytics disabled, Blaze billing, $10/month budget with alerts at 50/90/100%, Firestore Native in `us-central1`, Authentication configuration, Android app registration, Play Integrity and App Check configuration, API-key restrictions, custom domain `baileyscart.com`. CODI gives console instructions one step at a time. | PL | 2026-12-08 | This authorization |
+| BC-R4b-LIMITS | **Not authorized:** cloud code deployment; real tester accounts; Play release upload; Play Billing or RTDN; **Hosting deployment until the public contact email, effective date and final legal page text are approved**; merges without PL approval; unrelated architecture or UI changes. The 21-day trial, read-only after expiry, six-member capacity, REM02 zero-exception posture and Zion's three Gradle files are preserved. | PL | 2026-12-08 | This authorization |
+| BC-R4b-SHA1 | Runbook correction: the API key's Android restriction uses the **Play app-signing SHA-1**; App Check and App Links use its **SHA-256**; the upload certificate is used for neither. | PL | 2026-12-08 | R4b readiness follow-up |
+| BC-R4b-COST | Measure Firebase consumption during R4 phone testing (Firestore operations, callable invocations, scheduled jobs, cost per active family) for future pricing; budget alerts are not limits; the business model is unchanged. | PL | 2026-12-08 | R4b readiness follow-up |
+
 ## Open decisions raised by WP-00 (not decided)
 
 | ID | Question | Raised by | Notes |
