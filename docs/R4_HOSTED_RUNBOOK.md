@@ -83,6 +83,7 @@ Order: rules and indexes first (deny-by-default), then functions, then hosting. 
 - A callable request without an App Check token is rejected (`curl` with an ID token only: HTTP 401).
 - `https://<domain>/.well-known/assetlinks.json` is served as `application/json` and validates.
 - `https://<domain>/join#ABCD…`: Cloud Logging / Hosting logs show `/join` with no fragment.
+- **Security headers (outstanding R4b requirement, PL 2026-12-08).** The local Hosting emulator returned none of the configured headers, both with the R4a site alone and with BC-SEC-NPM-REM02, so they are NOT verified anywhere yet. On the hosted domain, `curl -sI` each of `/`, `/privacy`, `/delete-account`, `/join`, `/join.js` and `/.well-known/assetlinks.json` must show `Content-Security-Policy` exactly as in `backend/firebase.json`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `Permissions-Policy` and `Strict-Transport-Security`; `assetlinks.json` must also show `Content-Type: application/json`. Any missing header blocks PL-PP-WP03-65 and sharing invite links.
 
 ## 7. App Check: monitoring is not enforcement (PL requirement 5)
 
