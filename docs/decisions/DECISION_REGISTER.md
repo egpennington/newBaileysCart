@@ -455,7 +455,7 @@ Source: "CODI — REM02 FINAL APPROVAL & R4a RESUMPTION" (penguinPrime, 2026-12-
 
 | ID | Decision | Owner | Date | Source |
 |---|---|---|---|---|
-| BC-SEC-NPM-DEC04 | Authorized (2026-12-08) to add GHSA-343g-5v7x-x325 and GHSA-5qxq-cgm8-6j7r to the `tar@7.5.24` exception, same scope and expiry. Implemented as PR #49 (`d1fe9f0`); **superseded by BC-SEC-NPM-REM02 and closed unmerged.** | PL | 2026-12-08 | "DEC04 AND TAR 8 REMEDIATION AUTHORIZATION" |
+| BC-SEC-NPM-DEC04 | Authorized (2026-12-08) to add GHSA-343g-5v7x-x325 and GHSA-5qxq-cgm8-6j7r to the `tar@7.5.24` exception, same scope and expiry. Implemented as PR #49 (`d1fe9f0`); **superseded by BC-SEC-NPM-REM02; to be closed unmerged by the PL** (CODI has no GitHub CLI on this PC). | PL | 2026-12-08 | "DEC04 AND TAR 8 REMEDIATION AUTHORIZATION" |
 | BC-SEC-NPM-REM02 | **Permanent `tar` remediation, merged** (PR #50, `develop@d5f6e0a`, FORGE run 47995119427 12/12, GAI PASS/GO). `tar` pinned to 8.1.5; `re2` replaced by the development-only stub `@penningtonlabs/re2-absent`, removing `node-gyp`. The `tar` exception (BC-SEC-NPM-DEC01 to DEC04) is **retired**: no-exception npm gate, empty osv allowlist, no `osv-scanner.toml`. Production dependencies unchanged. Record: `docs/BUILD.md`. | PL | 2026-12-08 | This authorization |
 | BC-R4a-RESUME | R4a (PR #48) resumes on `develop@d5f6e0a` (merge `346f1ea`); FORGE, then GAI D4, then separate PL merge approval. | PL | 2026-12-08 | This authorization |
 | BC-R4b-OPEN-1 | **Outstanding R4b requirement:** verify the actual Cloud Functions deployment packaging with the REM02 stub (runbook section 6). | PL | 2026-12-08 | This authorization |
