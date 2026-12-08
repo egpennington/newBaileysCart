@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "decision": "BC-PLAY-READY-01 R4a requirement 1 (2026-12-07). Public certificate fingerprints only (SHA-256 of the DER certificate); never key material.",
+  "androidPackage": "com.penningtonlabs.baileyscart",
+  "uploadKeySha256": "D8:8E:3E:2E:FB:4A:D8:E5:26:78:B8:52:A3:B4:1C:04:E7:08:9B:93:7E:C7:61:1B:52:52:9B:41:83:A3:85:94",
+  "appSigningKeySha256": null
+}

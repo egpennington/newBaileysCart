@@ -1,0 +1,13 @@
+rules_version = '2';
+// BC-PLAY-READY-01 R4a: FIRST-DEPLOYMENT CONTAINMENT ONLY (docs/R4_HOSTED_RUNBOOK.md, "Containment").
+// Deny every client read and write. Deployed only with
+//   firebase deploy --config firebase.lockdown.json --only firestore:rules
+// Cloud Functions use the Admin SDK and are not affected; stop them separately if needed.
+// Restore by redeploying firestore.rules from the merged commit.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
