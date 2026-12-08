@@ -208,9 +208,16 @@ node ../../scripts/check-npm-audit.mjs npm-audit.json package-lock.json
 
 The gate fails on every HIGH or CRITICAL finding, except the one pinned exception below. A missing or malformed report also fails. `scripts/check-osv-exceptions.mjs` pins these workflow steps.
 
-### Security exception: BC-SEC-NPM-DEC03 (expires 2027-01-15)
+### Security exception: BC-SEC-NPM-DEC04 (expires 2027-01-15)
 
-One time-boxed, advisory-scoped exception is active. BC-SEC-NPM-DEC01 created it (PL, 2026-12-02, Track 3). BC-SEC-NPM-DEC02 renewed it on 2026-12-04 with its scope unchanged. BC-SEC-NPM-DEC03 (PL, 2026-12-05) added exactly one advisory, GHSA-9239-v992-p74f, with the same scope and the same expiry. The PL is its owner.
+One time-boxed, advisory-scoped exception is active. BC-SEC-NPM-DEC01 created it (PL, 2026-12-02, Track 3). BC-SEC-NPM-DEC02 renewed it on 2026-12-04 with its scope unchanged. BC-SEC-NPM-DEC03 (PL, 2026-12-05) added exactly one advisory, GHSA-9239-v992-p74f, with the same scope and the same expiry. The PL is its owner. BC-SEC-NPM-DEC04 (PL, 2026-12-08) added exactly two more, GHSA-343g-5v7x-x325 and GHSA-5qxq-cgm8-6j7r, again with the same scope and the same expiry.
+
+**DEC04 (2026-12-08):**
+- **Why:** PR #48's FORGE run (47972629401) failed both dependency jobs when GHSA-343g-5v7x-x325 and GHSA-5qxq-cgm8-6j7r (both HIGH, published 2026-12-07) reached the advisory data. Both affect `tar` < 8.0.0 and are fixed only in 8.0.0. The lockfile was unchanged since `develop` last passed.
+- **Threat model:** during async extraction, a crafted archive with very long or deeply nested symlink `linkpath` values makes `tar`'s path reservation (`getDirs`) quadratic until the process runs out of heap (denial of service, CWE-400/407). As for DEC03, `tar` runs only in development tooling (`firebase-tools`, and `node-gyp` building `re2`) on developer machines and CI runners. No production path exists (`npm ls tar --omit=dev` is empty); the impact is a crashed tooling process.
+- **Operating rule:** do not use the Firebase CLI or `node-gyp` to unpack archives from untrusted sources (for example a downloaded emulator or header bundle from anywhere but the tools' own official sources), on any machine, until this exception is retired.
+- **Upstream (2026-12-08):** `firebase-tools` 15.38.1 still requires `tar ^7.5.21` and `node-gyp` 13.1.0 `^7.5.7`; `tar` 8.1.5 exists. The `tar` 8 compatibility experiment was brought forward to 2026-12-08 (PL).
+- **Evidence:** the real audit is `scripts/forge/tests/fixtures/npm-audit-bc-sec-npm-dec04.json`: `tar` is the only finding, with exactly the DEC03 advisories plus the two DEC04 IDs (22: 21 HIGH, 1 MODERATE).
 
 **DEC03 (2026-12-05):**
 - **Why:** the R2 post-merge FORGE run (47579882328) failed when GHSA-9239-v992-p74f (CVE-2026-140229, HIGH) reached the advisory data on 2026-12-05. It affects `tar` < 8.0.0 and is fixed only in 8.0.0, so 7.5.24 cannot be patched in range.
@@ -223,7 +230,7 @@ One time-boxed, advisory-scoped exception is active. BC-SEC-NPM-DEC01 created it
 - The real audit lists exactly the 19 advisories DEC01 covered, all on `tar@7.5.24`. It is kept as `scripts/forge/tests/fixtures/npm-audit-bc-sec-npm-dec02.json`.
 
 **Follow-up (PL direction, 2026-12-04):**
-- A `tar@8.1.2` compatibility experiment is targeted for 2027-01-05.
+- A `tar` 8 compatibility experiment was targeted for 2027-01-05; the PL brought it forward to 2026-12-08 (now `tar@8.1.5`), scratch-only. If it fails, the tooling-isolation proposal is still due by 2027-01-10.
 - If it fails, a proposal to isolate the emulator tooling is due by 2027-01-10.
 - Either outcome must be settled before 2027-01-15, when the gate fails again.
 
@@ -231,8 +238,8 @@ One time-boxed, advisory-scoped exception is active. BC-SEC-NPM-DEC01 created it
 |---|---|
 | Package | `tar` **exactly 7.5.24**, in `backend/functions/package-lock.json` |
 | Scope | development only: `firebase-tools` → `tar`, and `firebase-tools` → `superstatic` → `re2` → `node-gyp` → `tar`. No production path |
-| npm audit gate | the 19 HIGH advisories listed in `APPROVED.ids` in `scripts/check-npm-audit.mjs` (the MODERATE GHSA-p96f-8xj2-g85p is non-blocking there) |
-| osv-scanner | 20 entries in `backend/functions/osv-scanner.toml`: the 19 HIGH IDs plus GHSA-p96f-8xj2-g85p |
+| npm audit gate | the 21 HIGH advisories listed in `APPROVED.ids` in `scripts/check-npm-audit.mjs` (the MODERATE GHSA-p96f-8xj2-g85p is non-blocking there) |
+| osv-scanner | 22 entries in `backend/functions/osv-scanner.toml`: the 21 HIGH IDs plus GHSA-p96f-8xj2-g85p |
 | Expiry | `2027-01-15T00:00:00Z`, enforced three ways: the npm gate fails at or after it, the osv policy step rejects an expired or later `ignoreUntil` (ceiling `MAX_UNTIL`), and osv-scanner stops ignoring the entries |
 
 **Why the exception is needed:**

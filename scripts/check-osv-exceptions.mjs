@@ -18,6 +18,8 @@
 //      BC-SEC-NPM-DEC02 (PL authorization 2026-12-04) renews it unchanged until 2027-01-15T00:00:00Z.
 //      BC-SEC-NPM-DEC03 (PL authorization 2026-12-05) adds exactly one HIGH advisory, GHSA-9239-v992-p74f
 //      (20 entries: 19 HIGH + 1 MODERATE), with the same scope and the same ceiling.
+//      BC-SEC-NPM-DEC04 (PL authorization 2026-12-08) adds exactly two HIGH advisories, GHSA-343g-5v7x-x325
+//      and GHSA-5qxq-cgm8-6j7r (22 entries: 21 HIGH + 1 MODERATE), with the same scope and the same ceiling.
 //   3. The FORGE workflow still runs this check, unconditionally, immediately before the unchanged
 //      scan command; no osv-scanner invocation in any workflow uses a configuration flag; the
 //      dependency-audit job is still required by the FORGE gate, and the gate's evaluation logic is
@@ -34,14 +36,14 @@ import { fileURLToPath } from 'node:url';
 
 // ---- Approved policy. Changing any value requires a new PL decision. ----
 // Allowlist: id -> { token: the decision its reason must cite, scope?: { lockfile, package, version } }.
-// BC-SEC-NPM-DEC03 (amends DEC02, same scope and ceiling): tar 7.x advisories with no fixed 7.x release (fixed in tar >= 8.0.0; tar 8 breaks
+// BC-SEC-NPM-DEC04 (amends DEC03, same scope and ceiling): tar 7.x advisories with no fixed 7.x release (fixed in tar >= 8.0.0; tar 8 breaks
 // node-gyp 13.1.0, GEP Track 1). Mirrors APPROVED in scripts/check-npm-audit.mjs (which lists only the
-// 19 HIGH ids; the MODERATE GHSA-p96f-8xj2-g85p is non-blocking there).
+// 21 HIGH ids; the MODERATE GHSA-p96f-8xj2-g85p is non-blocking there).
 // Retired entries, all remediated or withdrawn before expiry:
 //   GHSA-3g3m-2fjr-6pw4 (glob) and GHSA-g3hv-75wg-m249 (minimatch), WP03-S2-SEC-DISP: remediated by
 //     @google-cloud/firestore 9.4.1 (lockfile) and the PL-approved npm override glob 14.0.6.
 //   GHSA-fc5q-39xc-vjpf (picomatch), BC-SEC-FORGE-22: advisory withdrawn by GitHub 2026-11-18.
-const TAR_SCOPE = Object.freeze({ token: 'BC-SEC-NPM-DEC03', scope: Object.freeze({ lockfile: 'backend/functions/package-lock.json', package: 'tar', version: '7.5.24' }) });
+const TAR_SCOPE = Object.freeze({ token: 'BC-SEC-NPM-DEC04', scope: Object.freeze({ lockfile: 'backend/functions/package-lock.json', package: 'tar', version: '7.5.24' }) });
 const POLICY = new Map([
   ['GHSA-25mm-r35j-6hgm', TAR_SCOPE],
   ['GHSA-3wwj-8j6r-q339', TAR_SCOPE],
@@ -62,13 +64,15 @@ const POLICY = new Map([
   ['GHSA-wpwg-r92p-fjjh', TAR_SCOPE],
   ['GHSA-xm6h-2993-3ch9', TAR_SCOPE],
   ['GHSA-9239-v992-p74f', TAR_SCOPE], // DEC03
+  ['GHSA-343g-5v7x-x325', TAR_SCOPE], // DEC04
+  ['GHSA-5qxq-cgm8-6j7r', TAR_SCOPE], // DEC04
   ['GHSA-p96f-8xj2-g85p', TAR_SCOPE],
 ]);
-// Ceiling (BC-SEC-NPM-DEC02, unchanged by DEC03): no entry may be ignored at or after this instant.
+// Ceiling (BC-SEC-NPM-DEC02, unchanged by DEC03 and DEC04): no entry may be ignored at or after this instant.
 const MAX_UNTIL = '2027-01-15T00:00:00Z';
 // The backend npm audit gate (full tree, evaluated by scripts/check-npm-audit.mjs; no exceptions).
 const NPM_AUDIT_STEP = { name: 'npm audit (full tree, JSON evidence)', run: 'npm audit --json > "$RUNNER_TEMP/npm-audit.json" || true' };
-const NPM_EVAL_STEP = { name: 'Evaluate npm audit (BC-SEC-NPM-DEC03 pinned exception)', run: 'node ../../scripts/check-npm-audit.mjs "$RUNNER_TEMP/npm-audit.json" package-lock.json' };
+const NPM_EVAL_STEP = { name: 'Evaluate npm audit (BC-SEC-NPM-DEC04 pinned exception)', run: 'node ../../scripts/check-npm-audit.mjs "$RUNNER_TEMP/npm-audit.json" package-lock.json' };
 const BACKEND_JOB_IF = "needs.classify.outputs.path == 'FULL'";
 const FORBIDDEN_AUDIT_FLAGS = /npm\s+audit\b.*(--omit\b|--production\b|--only\b|--audit-level\b|--dry-run\b|--registry\b)/;
 const REASON_MIN_LENGTH = 40;

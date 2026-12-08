@@ -6,6 +6,10 @@
 // with the same scope and expiry. Fixture npm-audit-bc-sec-npm-dec03.json is the real full audit after the
 // minimatch 11.0.10 lockfile fix (npm 10.9.9 / Node 22, 2026-12-05): tar is the only finding, with the DEC02
 // advisories plus GHSA-9239-v992-p74f (20). It is DEC03's POSITIVE control.
+// BC-SEC-NPM-DEC04 (PL authorization 2026-12-08) amends DEC03 by exactly two HIGH advisories, GHSA-343g-5v7x-x325
+// and GHSA-5qxq-cgm8-6j7r (published 2026-12-07), with the same scope and expiry. Fixture
+// npm-audit-bc-sec-npm-dec04.json is the real full audit of the unchanged lockfile (npm 10.9.9 / Node 22,
+// 2026-12-08): tar is the only finding, with the DEC03 advisories plus those two (22). It is DEC04's POSITIVE control.
 // BC-SEC-NPM-DEC02 fixture (real full npm audit, npm 10.9.9 / Node 22, 2026-12-04):
 //   - npm-audit-bc-sec-npm-dec02.json: the same lockfile at renewal. It must name exactly the same 19
 //     tar@7.5.24 advisories as the DEC01 fixture (no new advisory at renewal) and pass before the expiry.
@@ -44,6 +48,9 @@ const DEC01 = JSON.parse(fs.readFileSync(fixturePath('npm-audit-bc-sec-npm-dec01
 const DEC02 = JSON.parse(fs.readFileSync(fixturePath('npm-audit-bc-sec-npm-dec02.json'), 'utf8'));
 const DEC03 = JSON.parse(fs.readFileSync(fixturePath('npm-audit-bc-sec-npm-dec03.json'), 'utf8'));
 const DEC03_ADDED = 'GHSA-9239-v992-p74f';
+const DEC04 = JSON.parse(fs.readFileSync(fixturePath('npm-audit-bc-sec-npm-dec04.json'), 'utf8'));
+const DEC04_ADDED = Object.freeze(['GHSA-343g-5v7x-x325', 'GHSA-5qxq-cgm8-6j7r']);
+const PRE_DEC04 = id => !DEC04_ADDED.includes(id);
 const BEFORE = JSON.parse(fs.readFileSync(fixturePath('npm-audit-bc-sec-npm-dec01-before.json'), 'utf8'));
 const LOCK = JSON.parse(read('backend/functions/package-lock.json'));
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -77,23 +84,24 @@ describe('check-npm-audit: retired exceptions stay retired', () => {
     }
   });
   test('the formerly approved advisory on a development-only package blocks', () => {
-    assert.match(violationsOf(withFinding('picomatch', 'high', 'GHSA-fc5q-39xc-vjpf')).join('\n'), /picomatch: HIGH finding not explained by the BC-SEC-NPM-DEC03 advisories \(via GHSA-fc5q-39xc-vjpf/);
+    assert.match(violationsOf(withFinding('picomatch', 'high', 'GHSA-fc5q-39xc-vjpf')).join('\n'), /picomatch: HIGH finding not explained by the BC-SEC-NPM-DEC04 advisories \(via GHSA-fc5q-39xc-vjpf/);
   });
 });
 
-describe('check-npm-audit: BC-SEC-NPM-DEC03 pinned exception (DEC02 plus one advisory, same scope and expiry)', () => {
+describe('check-npm-audit: BC-SEC-NPM-DEC04 pinned exception (DEC03 plus two advisories, same scope and expiry)', () => {
   const lockWith = edit => { const l = clone(LOCK); edit(l.packages); return l; };
   const tarFinding = a => a.vulnerabilities.tar;
-  test('the policy is frozen and exact: BC-SEC-NPM-DEC03, 19 HIGH tar advisories, tar@7.5.24, firebase-tools, 2027-01-15', () => {
+  test('the policy is frozen and exact: BC-SEC-NPM-DEC04, 21 HIGH tar advisories, tar@7.5.24, firebase-tools, 2027-01-15', () => {
     assert.ok(Object.isFrozen(APPROVED) && Object.isFrozen(APPROVED.ids) && Object.isFrozen(APPROVED.devRoots));
-    assert.equal(APPROVED.ids.length, 19);
-    assert.equal(new Set(APPROVED.ids).size, 19);
+    assert.equal(APPROVED.ids.length, 21);
+    assert.equal(new Set(APPROVED.ids).size, 21);
     assert.ok(APPROVED.ids.includes(DEC03_ADDED));
+    for (const id of DEC04_ADDED) assert.ok(APPROVED.ids.includes(id), id);
     assert.equal(APPROVED.package, 'tar');
     assert.equal(APPROVED.version, '7.5.24');
     assert.equal(APPROVED.severity, 'high');
-    assert.equal(APPROVED.decision, 'BC-SEC-NPM-DEC03');
-    assert.equal(APPROVED.until, '2027-01-15T00:00:00Z', 'DEC03 does not extend the expiry');
+    assert.equal(APPROVED.decision, 'BC-SEC-NPM-DEC04');
+    assert.equal(APPROVED.until, '2027-01-15T00:00:00Z', 'DEC03 and DEC04 do not extend the expiry');
     assert.deepEqual([...APPROVED.devRoots], ['firebase-tools']);
     assert.ok(!APPROVED.ids.includes('GHSA-ph3c-p786-j4rp'), 'the advisory fixed by 7.5.24 is not excepted');
     assert.ok(!APPROVED.ids.includes('GHSA-p96f-8xj2-g85p'), 'the MODERATE advisory is non-blocking, not excepted');
@@ -104,8 +112,8 @@ describe('check-npm-audit: BC-SEC-NPM-DEC03 pinned exception (DEC02 plus one adv
     assert.deepEqual(r.excepted.map(e => e.name), ['tar']);
     assert.deepEqual(r.excepted[0].nodes, ['node_modules/tar']);
     const blocking = tarFinding(DEC01).via.filter(v => v.severity === 'high').map(v => v.url.split('/').pop()).sort();
-    assert.deepEqual(blocking, APPROVED.ids.filter(id => id !== DEC03_ADDED).sort(), 'the DEC01 audit names the 18 DEC02 advisories');
-    assert.match(r.summary, /excepted HIGH=1 under BC-SEC-NPM-DEC03 \(tar@7\.5\.24, 19 advisories/);
+    assert.deepEqual(blocking, APPROVED.ids.filter(id => id !== DEC03_ADDED && PRE_DEC04(id)).sort(), 'the DEC01 audit names the 18 DEC02 advisories');
+    assert.match(r.summary, /excepted HIGH=1 under BC-SEC-NPM-DEC04 \(tar@7\.5\.24, 21 advisories/);
   });
   test('POSITIVE (DEC02 renewal): the real 2026-12-04 audit names exactly the DEC01 advisories and passes before the expiry', () => {
     const ids = a => tarFinding(a).via.map(v => `${v.severity} ${v.url.split('/').pop()}`).sort();
@@ -123,14 +131,44 @@ describe('check-npm-audit: BC-SEC-NPM-DEC03 pinned exception (DEC02 plus one adv
     assert.deepEqual(added, [`high ${DEC03_ADDED}`], 'exactly one advisory was added since DEC02');
     assert.deepEqual(ids(DEC02).filter(x => !ids(DEC03).includes(x)), [], 'none was removed or re-rated');
     const blocking = tarFinding(DEC03).via.filter(v => v.severity === 'high').map(v => v.url.split('/').pop()).sort();
-    assert.deepEqual(blocking, [...APPROVED.ids].sort(), 'the audit and the allowlist name the same 19 HIGH advisories');
+    assert.deepEqual(blocking, APPROVED.ids.filter(PRE_DEC04).sort(), 'the DEC03 audit names the 19 DEC03 HIGH advisories');
     const r = evaluate(DEC03, LOCK, BEFORE_EXPIRY);
     assert.deepEqual(r.violations, []);
     assert.deepEqual(r.excepted.map(e => e.name), ['tar']);
   });
   test('DEC03 changes the allowlist by exactly one id: the DEC02 18 are all still present', () => {
     const dec02High = tarFinding(DEC02).via.filter(v => v.severity === 'high').map(v => v.url.split('/').pop()).sort();
-    assert.deepEqual(APPROVED.ids.filter(id => id !== DEC03_ADDED).sort(), dec02High);
+    assert.deepEqual(APPROVED.ids.filter(id => id !== DEC03_ADDED && PRE_DEC04(id)).sort(), dec02High);
+  });
+  test('POSITIVE (DEC04): the real 2026-12-08 audit has only tar, exactly the DEC03 advisories plus the two DEC04 ids, and passes', () => {
+    const ids = a => tarFinding(a).via.map(v => `${v.severity} ${v.url.split('/').pop()}`).sort();
+    assert.deepEqual(Object.keys(DEC04.vulnerabilities), ['tar'], 'tar is the only finding');
+    assert.deepEqual(ids(DEC04).filter(x => !ids(DEC03).includes(x)), DEC04_ADDED.map(id => `high ${id}`).sort(), 'exactly two advisories were added since DEC03');
+    assert.deepEqual(ids(DEC03).filter(x => !ids(DEC04).includes(x)), [], 'none was removed or re-rated');
+    const blocking = tarFinding(DEC04).via.filter(v => v.severity === 'high').map(v => v.url.split('/').pop()).sort();
+    assert.deepEqual(blocking, [...APPROVED.ids].sort(), 'the audit and the allowlist name the same 21 HIGH advisories');
+    const r = evaluate(DEC04, LOCK, BEFORE_EXPIRY);
+    assert.deepEqual(r.violations, []);
+    assert.deepEqual(r.excepted.map(e => e.name), ['tar']);
+    assert.deepEqual(r.excepted[0].nodes, ['node_modules/tar']);
+  });
+  test('DEC04 changes the allowlist by exactly two ids: the DEC03 19 are all still present', () => {
+    const dec03High = tarFinding(DEC03).via.filter(v => v.severity === 'high').map(v => v.url.split('/').pop()).sort();
+    assert.deepEqual(APPROVED.ids.filter(PRE_DEC04).sort(), dec03High);
+  });
+  for (const id of DEC04_ADDED) {
+    test(`NC (DEC04): ${id} re-rated CRITICAL is never excepted`, () => {
+      const a = clone(DEC04);
+      const v = tarFinding(a).via.find(x => x.url.endsWith(id));
+      v.severity = 'critical';
+      tarFinding(a).severity = 'critical';
+      assert.match(violationsOf(recount(a)).join('\n'), /tar: CRITICAL finding \(never excepted\)/);
+    });
+  }
+  test('NC (DEC04): the pre-DEC04 allowlist would block the real 2026-12-08 audit (the two ids are what the gate excepts)', () => {
+    const a = clone(DEC04);
+    tarFinding(a).via.push({ ...tarFinding(a).via[0], source: 9999998, url: 'https://github.com/advisories/GHSA-2222-3333-5555' });
+    assert.match(violationsOf(a).join('\n'), /tar: HIGH finding not explained by the BC-SEC-NPM-DEC04 advisories/);
   });
   test('NC (DEC03): the new advisory re-rated CRITICAL is never excepted', () => {
     const a = clone(DEC03);
@@ -145,9 +183,11 @@ describe('check-npm-audit: BC-SEC-NPM-DEC03 pinned exception (DEC02 plus one adv
   test('NC expiry: one millisecond before the expiry passes; at the expiry instant the gate fails', () => {
     assert.deepEqual(violationsOf(DEC02, LOCK, UNTIL - 1), []);
     assert.deepEqual(violationsOf(DEC03, LOCK, UNTIL - 1), []);
-    assert.match(violationsOf(DEC03, LOCK, UNTIL).join('\n'), /exception BC-SEC-NPM-DEC03 expired at 2027-01-15T00:00:00Z/);
-    assert.match(violationsOf(DEC02, LOCK, UNTIL).join('\n'), /exception BC-SEC-NPM-DEC03 expired at 2027-01-15T00:00:00Z/);
-    assert.match(violationsOf(DEC01, LOCK, UNTIL).join('\n'), /exception BC-SEC-NPM-DEC03 expired at 2027-01-15T00:00:00Z/);
+    assert.deepEqual(violationsOf(DEC04, LOCK, UNTIL - 1), []);
+    assert.match(violationsOf(DEC04, LOCK, UNTIL).join('\n'), /exception BC-SEC-NPM-DEC04 expired at 2027-01-15T00:00:00Z/);
+    assert.match(violationsOf(DEC03, LOCK, UNTIL).join('\n'), /exception BC-SEC-NPM-DEC04 expired at 2027-01-15T00:00:00Z/);
+    assert.match(violationsOf(DEC02, LOCK, UNTIL).join('\n'), /exception BC-SEC-NPM-DEC04 expired at 2027-01-15T00:00:00Z/);
+    assert.match(violationsOf(DEC01, LOCK, UNTIL).join('\n'), /exception BC-SEC-NPM-DEC04 expired at 2027-01-15T00:00:00Z/);
   });
   test('NC expiry: one day after the expiry the gate fails and excepts nothing', () => {
     const r = evaluate(DEC01, LOCK, UNTIL + 86400000);
@@ -158,7 +198,7 @@ describe('check-npm-audit: BC-SEC-NPM-DEC03 pinned exception (DEC02 plus one adv
   test('NC new advisory: an unlisted HIGH tar advisory blocks', () => {
     const a = clone(DEC01);
     tarFinding(a).via.push({ ...tarFinding(a).via[0], source: 9999999, url: 'https://github.com/advisories/GHSA-2222-3333-4444' });
-    assert.match(violationsOf(a).join('\n'), /tar: HIGH finding not explained by the BC-SEC-NPM-DEC03 advisories/);
+    assert.match(violationsOf(a).join('\n'), /tar: HIGH finding not explained by the BC-SEC-NPM-DEC04 advisories/);
   });
   test('NC unpatched tar: the advisory fixed in 7.5.24 (GHSA-ph3c-p786-j4rp) is not excepted', () => {
     const a = clone(DEC01);
@@ -262,8 +302,8 @@ describe('check-npm-audit: command line', () => {
   const run = (args, env) => spawnSync(process.execPath, [path.join(root, 'scripts/check-npm-audit.mjs'), ...args], { encoding: 'utf8', env: env || process.env });
   test('the remediated audit passes (exit 0)', () => { const r = run([fixturePath('npm-audit-bc-sec-remediate-01.json'), lock]); assert.equal(r.status, 0, r.stdout + r.stderr); });
   test('the picomatch report fails (exit 1)', () => { const r = run([fixturePath('npm-audit-bc-sec-forge-22.json'), lock]); assert.equal(r.status, 1, r.stdout + r.stderr); });
-  for (const fixture of ['npm-audit-bc-sec-npm-dec01.json', 'npm-audit-bc-sec-npm-dec02.json', 'npm-audit-bc-sec-npm-dec03.json']) {
-    test(`the ${fixture} report passes before the BC-SEC-NPM-DEC03 expiry and fails after it (real clock)`, () => {
+  for (const fixture of ['npm-audit-bc-sec-npm-dec01.json', 'npm-audit-bc-sec-npm-dec02.json', 'npm-audit-bc-sec-npm-dec03.json', 'npm-audit-bc-sec-npm-dec04.json']) {
+    test(`the ${fixture} report passes before the BC-SEC-NPM-DEC04 expiry and fails after it (real clock)`, () => {
       const r = run([fixturePath(fixture), lock]);
       assert.equal(r.status, Date.now() < UNTIL ? 0 : 1, r.stdout + r.stderr);
     });
@@ -289,7 +329,7 @@ describe('check-npm-audit: command line', () => {
 // ---- Part 2: scripts/check-osv-exceptions.mjs on a temporary repository copy ----
 const TOML = 'backend/functions/osv-scanner.toml', WF = '.github/workflows/forge-wp00.yml', LOCKF = 'backend/functions/package-lock.json';
 const OSV_FILES = ['scripts/check-osv-exceptions.mjs', WF, LOCKF, TOML];
-const EVAL_STEP = 'Evaluate npm audit (BC-SEC-NPM-DEC03 pinned exception)';
+const EVAL_STEP = 'Evaluate npm audit (BC-SEC-NPM-DEC04 pinned exception)';
 const EVAL_STEP_RE = EVAL_STEP.replace(/[()/]/g, m => '\\' + m);
 
 /** Copy the inspected files; `add` creates extra files (path -> text); `mutate` edits copied ones. */
@@ -313,24 +353,24 @@ function osvCheck({ mutate = {}, add = {} } = {}) {
 const entry = (id, until, reason) => `[[IgnoredVulns]]\nid = "${id}"\nignoreUntil = ${until}\nreason = "${reason}"\n`;
 const FUTURE = '2026-11-30T23:59:59Z';
 
-describe('check-osv-exceptions: exactly the BC-SEC-NPM-DEC03 tar exception', () => {
-  test('the scanner configuration lists exactly the 19 npm-gate ids plus the MODERATE tar advisory', () => {
+describe('check-osv-exceptions: exactly the BC-SEC-NPM-DEC04 tar exception', () => {
+  test('the scanner configuration lists exactly the 21 npm-gate ids plus the MODERATE tar advisory', () => {
     const ids = [...read(TOML).matchAll(/^id = "([^"]+)"$/gm)].map(m => m[1]).sort();
     assert.deepEqual(ids, [...APPROVED.ids, 'GHSA-p96f-8xj2-g85p'].sort());
-    assert.equal([...read(TOML).matchAll(/^ignoreUntil = 2027-01-15T00:00:00Z\r?$/gm)].length, 20);
-    assert.equal([...read(TOML).matchAll(/^reason = "BC-SEC-NPM-DEC03 \(amends DEC02\): tar 7\.5\.24 /gm)].length, 20);
+    assert.equal([...read(TOML).matchAll(/^ignoreUntil = 2027-01-15T00:00:00Z\r?$/gm)].length, 22);
+    assert.equal([...read(TOML).matchAll(/^reason = "BC-SEC-NPM-DEC04 \(amends DEC03\): tar 7\.5\.24 /gm)].length, 22);
   });
   test('the osv ceiling, the osv reason token and the npm gate name the same decision and instant', () => {
     const policy = read('scripts/check-osv-exceptions.mjs');
     assert.match(policy, /^const MAX_UNTIL = '2027-01-15T00:00:00Z';\r?$/m);
-    assert.match(policy, /token: 'BC-SEC-NPM-DEC03'/);
+    assert.match(policy, /token: 'BC-SEC-NPM-DEC04'/);
     assert.equal(APPROVED.until, '2027-01-15T00:00:00Z');
-    assert.equal(APPROVED.decision, 'BC-SEC-NPM-DEC03');
+    assert.equal(APPROVED.decision, 'BC-SEC-NPM-DEC04');
   });
-  test('POSITIVE: the repository as committed passes with 19 scoped exceptions (before the expiry)', () => {
+  test('POSITIVE: the repository as committed passes with 22 scoped exceptions (before the expiry)', () => {
     const r = osvCheck();
     assert.equal(r.status, Date.now() < UNTIL ? 0 : 1, r.out);
-    if (Date.now() < UNTIL) assert.match(r.out, /20 exception\(s\)/);
+    if (Date.now() < UNTIL) assert.match(r.out, /22 exception\(s\)/);
   });
   const negatives = {
     're-adding the retired glob exception': [{ add: { [TOML]: entry('GHSA-3g3m-2fjr-6pw4', FUTURE, 'WP03-S2 PILOT: glob@10.5.0 via rimraf and firebase-tools dev tree') } }, /GHSA-3g3m-2fjr-6pw4 is not on the approved allowlist/],
@@ -353,15 +393,20 @@ describe('check-osv-exceptions: exactly the BC-SEC-NPM-DEC03 tar exception', () 
     'DEC02: an expiry one second later than the 2027-01-15 ceiling': [{ mutate: { [TOML]: t => t.replace('ignoreUntil = 2027-01-15T00:00:00Z', 'ignoreUntil = 2027-01-15T00:00:01Z') } }, /later than the approved ceiling 2027-01-15T00:00:00Z/],
     'DEC02: an already expired entry': [{ mutate: { [TOML]: t => t.replace('ignoreUntil = 2027-01-15T00:00:00Z', 'ignoreUntil = 2026-12-01T00:00:00Z') } }, /exception expired at 2026-12-01T00:00:00Z/],
     'DEC02: an entry without an expiry': [{ mutate: { [TOML]: t => t.replace(/ignoreUntil = 2027-01-15T00:00:00Z\r?\n/, '') } }, /missing required key ignoreUntil \(no permanent exceptions\)/],
-    'DEC02: a reason that does not cite the decision': [{ mutate: { [TOML]: t => t.replace('reason = "BC-SEC-NPM-DEC03 (amends DEC02): tar', 'reason = "BC-SEC-NPM-DEC99: tar') } }, /must cite BC-SEC-NPM-DEC03/],
-    'DEC03: a reason citing only the superseded BC-SEC-NPM-DEC02': [{ mutate: { [TOML]: t => t.replace('reason = "BC-SEC-NPM-DEC03 (amends DEC02): tar', 'reason = "BC-SEC-NPM-DEC02 (renews DEC01): tar') } }, /must cite BC-SEC-NPM-DEC03/],
+    'DEC02: a reason that does not cite the decision': [{ mutate: { [TOML]: t => t.replace('reason = "BC-SEC-NPM-DEC04 (amends DEC03): tar', 'reason = "BC-SEC-NPM-DEC99: tar') } }, /must cite BC-SEC-NPM-DEC04/],
+    'DEC03: a reason citing only the superseded BC-SEC-NPM-DEC02': [{ mutate: { [TOML]: t => t.replace('reason = "BC-SEC-NPM-DEC04 (amends DEC03): tar', 'reason = "BC-SEC-NPM-DEC02 (renews DEC01): tar') } }, /must cite BC-SEC-NPM-DEC04/],
     'DEC03: the superseded DEC02 step name restored': [{ mutate: { [WF]: t => t.replace(EVAL_STEP, 'Evaluate npm audit (BC-SEC-NPM-DEC02 pinned exception)') } }, new RegExp(`step "${EVAL_STEP_RE}" missing from backend`)],
     'DEC03: the new advisory entry dated past the ceiling': [{ mutate: { [TOML]: t => t.replace(/(id = "GHSA-9239-v992-p74f"\r?\nignoreUntil = )2027-01-15T00:00:00Z/, '$12027-01-15T00:00:01Z') } }, /later than the approved ceiling 2027-01-15T00:00:00Z/],
-    'DEC02: a reason citing only the retired BC-SEC-NPM-DEC01': [{ mutate: { [TOML]: t => t.replace('reason = "BC-SEC-NPM-DEC03 (amends DEC02): tar', 'reason = "BC-SEC-NPM-DEC01: tar') } }, /must cite BC-SEC-NPM-DEC03/],
+    'DEC04: a reason citing only the superseded BC-SEC-NPM-DEC03': [{ mutate: { [TOML]: t => t.replace('reason = "BC-SEC-NPM-DEC04 (amends DEC03): tar', 'reason = "BC-SEC-NPM-DEC03 (amends DEC02): tar') } }, /must cite BC-SEC-NPM-DEC04/],
+    'DEC04: the superseded DEC03 step name restored': [{ mutate: { [WF]: t => t.replace(EVAL_STEP, 'Evaluate npm audit (BC-SEC-NPM-DEC03 pinned exception)') } }, new RegExp(`step "${EVAL_STEP_RE}" missing from backend`)],
+    'DEC04: GHSA-343g-5v7x-x325 dated past the ceiling': [{ mutate: { [TOML]: t => t.replace(/(id = "GHSA-343g-5v7x-x325"\r?\nignoreUntil = )2027-01-15T00:00:00Z/, '$12027-01-15T00:00:01Z') } }, /later than the approved ceiling 2027-01-15T00:00:00Z/],
+    'DEC04: GHSA-5qxq-cgm8-6j7r dated past the ceiling': [{ mutate: { [TOML]: t => t.replace(/(id = "GHSA-5qxq-cgm8-6j7r"\r?\nignoreUntil = )2027-01-15T00:00:00Z/, '$12027-01-15T00:00:01Z') } }, /later than the approved ceiling 2027-01-15T00:00:00Z/],
+    'DEC04: a third, unapproved tar advisory added': [{ mutate: { [TOML]: t => t + entry('GHSA-2222-3333-5555', '2027-01-14T00:00:00Z', 'BC-SEC-NPM-DEC04 (amends DEC03): tar 7.5.24 an advisory nobody approved for the negative control') } }, /GHSA-2222-3333-5555 is not on the approved allowlist/],
+    'DEC02: a reason citing only the retired BC-SEC-NPM-DEC01': [{ mutate: { [TOML]: t => t.replace('reason = "BC-SEC-NPM-DEC04 (amends DEC03): tar', 'reason = "BC-SEC-NPM-DEC01: tar') } }, /must cite BC-SEC-NPM-DEC04/],
     'DEC02: the retired DEC01 step name restored': [{ mutate: { [WF]: t => t.replace(EVAL_STEP, 'Evaluate npm audit (BC-SEC-NPM-DEC01 pinned exception)') } }, new RegExp(`step "${EVAL_STEP_RE}" missing from backend`)],
-    'DEC02: an unlisted tar advisory (fixed in 7.5.24) added': [{ mutate: { [TOML]: t => t + entry('GHSA-ph3c-p786-j4rp', '2027-01-14T00:00:00Z', 'BC-SEC-NPM-DEC03 (amends DEC02): tar 7.5.24, dev-only via firebase-tools; no fixed release') } }, /GHSA-ph3c-p786-j4rp is not on the approved allowlist/],
+    'DEC02: an unlisted tar advisory (fixed in 7.5.24) added': [{ mutate: { [TOML]: t => t + entry('GHSA-ph3c-p786-j4rp', '2027-01-14T00:00:00Z', 'BC-SEC-NPM-DEC04 (amends DEC03): tar 7.5.24, dev-only via firebase-tools; no fixed release') } }, /GHSA-ph3c-p786-j4rp is not on the approved allowlist/],
     'DEC02: an extra key in an entry': [{ mutate: { [TOML]: t => t.replace('ignoreUntil = 2027-01-15T00:00:00Z', 'ignoreUntil = 2027-01-15T00:00:00Z\nseverity = "low"') } }, /unsupported content/],
-    'DEC02: a duplicated entry': [{ mutate: { [TOML]: t => t + entry(APPROVED.ids[0], '2027-01-14T00:00:00Z', 'BC-SEC-NPM-DEC03 (amends DEC02): tar 7.5.24 duplicated entry for the negative control') } }, /duplicate id GHSA-25mm-r35j-6hgm/],
+    'DEC02: a duplicated entry': [{ mutate: { [TOML]: t => t + entry(APPROVED.ids[0], '2027-01-14T00:00:00Z', 'BC-SEC-NPM-DEC04 (amends DEC03): tar 7.5.24 duplicated entry for the negative control') } }, /duplicate id GHSA-25mm-r35j-6hgm/],
     'DEC02: a different tar version in the lockfile': [{ mutate: { [LOCKF]: t => t.replace('"version": "7.5.24",\n      "resolved": "https://registry.npmjs.org/tar/-/tar-7.5.24.tgz"'.replace(/\n/g, t.includes('\r\n') ? '\r\n' : '\n'), '"version": "7.5.22",\n      "resolved": "https://registry.npmjs.org/tar/-/tar-7.5.24.tgz"'.replace(/\n/g, t.includes('\r\n') ? '\r\n' : '\n')) } }, /is tar@7\.5\.22; the exception covers only tar@7\.5\.24/],
     'DEC02: tar no longer development-only in the lockfile': [{ mutate: { [LOCKF]: t => t.replace(/("resolved": "https:\/\/registry\.npmjs\.org\/tar\/-\/tar-7\.5\.24\.tgz",\r?\n\s+"integrity": "[^"]+",\r?\n\s+)"dev": true,/, '$1"devx": true,') } }, /node_modules\/tar in backend\/functions\/package-lock\.json is not development-only/],
     'the backend job allowed to fail': [{ mutate: { [WF]: t => t.replace(/(  backend:\r?\n    name: Backend typecheck, tests, npm audit\r?\n)/, '$1    continue-on-error: true\n') } }, /backend must not be continue-on-error/],

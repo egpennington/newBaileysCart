@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // FORGE npm audit gate. It evaluates the FULL npm audit (development dependencies included; no
 // --omit=dev) and blocks on every HIGH or CRITICAL finding, with ONE pinned, time-boxed,
-// advisory-scoped exception (BC-SEC-NPM-DEC03, amending BC-SEC-NPM-DEC02; PL authorization 2026-12-05; owner: the
+// advisory-scoped exception (BC-SEC-NPM-DEC04, amending BC-SEC-NPM-DEC03; PL authorization 2026-12-08; owner: the
 // Project Lead). Adding, widening or renewing an exception requires a new PL decision and a change
 // to this file, its tests and the pinned workflow step in scripts/check-osv-exceptions.mjs.
 //
@@ -29,11 +29,11 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-// ---- Approved policy (BC-SEC-NPM-DEC03: DEC02 plus exactly one advisory, GHSA-9239-v992-p74f; scope and expiry unchanged). Changing any value requires a new PL decision. ----
+// ---- Approved policy (BC-SEC-NPM-DEC04: DEC03 plus exactly two advisories, GHSA-343g-5v7x-x325 and GHSA-5qxq-cgm8-6j7r; scope and expiry unchanged). Changing any value requires a new PL decision. ----
 // tar 7.x has no fixed 7.x release for these advisories (fixed in >=8.0.0, one in >=8.0.2), and
 // tar 8 breaks node-gyp 13.1.0 (GEP Track 1, rejected). firebase-tools and node-gyp require ^7.
 export const APPROVED = Object.freeze({
-  decision: 'BC-SEC-NPM-DEC03',
+  decision: 'BC-SEC-NPM-DEC04',
   package: 'tar',
   version: '7.5.24',
   severity: 'high',
@@ -47,6 +47,8 @@ export const APPROVED = Object.freeze({
     'GHSA-wpwg-r92p-fjjh', 'GHSA-xm6h-2993-3ch9',
     // DEC03 (2026-12-05): archive-decompression memory DoS, fixed only in tar 8.0.0.
     'GHSA-9239-v992-p74f',
+    // DEC04 (2026-12-08): async-extract symlink linkpath quadratic getDirs, heap-exhaustion DoS; fixed only in tar 8.0.0.
+    'GHSA-343g-5v7x-x325', 'GHSA-5qxq-cgm8-6j7r',
   ]),
 });
 const APPROVED_URLS = new Set(APPROVED.ids.map(id => `https://github.com/advisories/${id}`));
