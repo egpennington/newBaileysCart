@@ -1,0 +1,144 @@
+# Bailey's Cart R4: hosted Firebase runbook
+
+BC-PLAY-READY-01 R4. Prepared in R4a (2026-12-07) under the PL decisions P1 to P11. **Nothing in this document is authorized yet beyond R4a:** Gate C is CLOSED; creating the Firebase project, activating billing, deploying, creating real accounts and uploading to Play each need separate Project Lead authorization.
+
+## 1. What R4a delivers, and what R4b adds
+
+| Item | R4a (this PR) | R4b (after Gate C opens and the project exists) |
+|---|---|---|
+| Project identity | `config/hosted-firebase.json` and `backend/functions/src/hostedProject.ts` name `penningtonlabs-baileyscart`, `us-central1` | Change both together only if Firebase refuses the ID (P1 "subject to availability") |
+| Android client config | Release still fails closed (`HostedEnvironment.config = null`) | Set project ID, Android app ID, API key and region in `HostedEnvironment.kt`, and the same `apiKey` and `androidAppId` in `config/hosted-firebase.json` |
+| `.firebaserc` | none | `backend/.firebaserc` naming the approved project only |
+| gitleaks | unchanged, no allowlist | One allowlist entry for exactly the approved key value in exactly `HostedEnvironment.kt` (rule `gcp-api-key`) |
+| Functions | region, instance caps, two schedules, NOT_OFFERED billing provider, deletion leases | deploy |
+| Hosting | pages with `{{CONTACT_EMAIL}}` and `{{EFFECTIVE_DATE}}` placeholders | PL-approved values, domain, `assetlinks.json` |
+| App Links | link parsing exists; release `inviteLinkBase = null` | Release `inviteLinkBase` and an `autoVerify` intent filter for the approved domain |
+| Version | versionCode 2, versionName 0.2.0 | signed bundle, then Play upload (separate approval) |
+
+## 2. Signing certificates: which fingerprint goes where (PL requirement 1)
+
+Three certificates exist. Only their public SHA-256 fingerprints are ever recorded (`config/signing-fingerprints.json`).
+
+| Certificate | Signs | Fingerprint source | Used for |
+|---|---|---|---|
+| **Upload key** (PL-held, `baileyscart-upload.jks`) | Only the bundle we upload to Play | Recorded 2026-12-07: `D8:8E:3E:2E:…:85:94` | Play accepts our uploads. Nothing in Firebase or App Links. |
+| **Play app-signing key** (Google-held) | Every APK Google Play installs on a phone | Play Console > Test and release > App integrity > App signing key certificate, SHA-256 | (a) the API key's Android-app restriction, (b) the Firebase Android app's SHA-256 (App Check Play Integrity), (c) `assetlinks.json` |
+| **Debug key** (Android SDK) | Local debug builds | not recorded | Nothing hosted. Debug builds use the emulators only. |
+
+- **API key restriction:** Android apps `com.penningtonlabs.baileyscart` + the app-signing fingerprint. The upload fingerprint is not added: under the strict App Check policy (P5), an upload-signed sideloaded build cannot obtain App Check tokens anyway, so allowing it on the key would widen the key without enabling anything.
+- **App Check:** register the app-signing fingerprint on the Firebase Android app. Play Integrity's app recognition is tied to Play distribution, not to a fingerprint we choose.
+- **App Links:** `scripts/make-assetlinks.mjs` writes exactly the app-signing fingerprint and refuses the upload key (NC-173).
+- Record the app-signing fingerprint in `config/signing-fingerprints.json` (`appSigningKeySha256`) in R4b. It is public.
+
+## 3. Cost controls (P3)
+
+The PL approved a **$10/month budget with alerts at 50%, 90% and 100%**. Billing activation is not yet authorized.
+
+**Google budgets alert; they do not cap spending.** What R4a puts in place, and what exists per service (verify each in the console at activation; quotas and prices change):
+
+| Control | Status | Effect |
+|---|---|---|
+| Function instance caps | R4a code: 10 per callable, 1 per scheduled function | Bounds compute cost of a fault or an abusive client |
+| Scheduled functions | 2 jobs (deletion every 15 min, lifecycle hourly) | Within the free Cloud Scheduler allowance of 3 jobs per billing account |
+| App Check enforced on every callable | R1a code | Requests not from the genuine Play-installed app are rejected before any work |
+| Play Integrity API quota | Google default (standard requests per day) | Hard ceiling on token issuance |
+| API quotas | Cloud console > IAM & Admin > Quotas: Identity Toolkit and Cloud Firestore API per-minute quotas can be lowered | Rate cap that acts as a spend cap |
+| Artifact Registry cleanup | Accept the cleanup policy `firebase deploy` offers (`firebase functions:artifacts:setpolicy`) | Old function images do not accumulate storage cost |
+| Automatic billing shutdown | **Not recommended now.** Budget > Pub/Sub > function that disables billing is possible, but disabling billing stops every service and can lose resources. | Option for later |
+
+Expected bill at two phones: $0 to $2 a month.
+
+## 4. Gate C console steps (PL, after authorization)
+
+1. Create project `penningtonlabs-baileyscart` (if refused, stop: R4b changes the ID under PL approval). Do not enable Google Analytics.
+2. Upgrade to Blaze on the approved billing account. Create the budget: $10/month, alerts 50/90/100%.
+3. Firestore: create the default database, **Native mode, location `us-central1`** (permanent).
+4. Authentication: enable Email/Password only. Turn on email enumeration protection. Set the email templates' app name to "Bailey's Cart".
+5. Project settings > Add app > Android, package `com.penningtonlabs.baileyscart`; add the **Play app-signing** SHA-256. Do **not** download `google-services.json` into any worktree (the guard fails on it); read the app ID and API key from the console instead.
+6. App Check > Apps > Android: Play Integrity provider. Set the strict policy (P5): app recognized by Play, device integrity required.
+7. Play Console > App integrity > Play Integrity API: link the Google Cloud project.
+8. Google Cloud console > APIs & Services > Credentials > the Android API key: application restriction Android apps (package + app-signing SHA-256); API restrictions to the APIs the app uses (Identity Toolkit, Token Service, Cloud Firestore, Firebase App Check). Record the restriction in the evidence.
+9. Give CODI only the public values: project ID, Android app ID, API key, app-signing fingerprint. Never service-account keys.
+
+## 5. Deploy (PL runs it, logged in as themself)
+
+From a clean checkout of the merged R4b commit:
+
+```bash
+cd backend/functions && npm ci && npm run build && cd ..
+node ../scripts/check-hosting.mjs --deploy ..
+bash ../scripts/check-no-real-firebase.sh ..
+npx --prefix functions firebase deploy --project penningtonlabs-baileyscart --only firestore:rules,firestore:indexes
+npx --prefix functions firebase deploy --project penningtonlabs-baileyscart --only functions
+npx --prefix functions firebase deploy --project penningtonlabs-baileyscart --only hosting
+```
+
+Order: rules and indexes first (deny-by-default), then functions, then hosting. The app (versionCode 2) is uploaded only after the deployment is verified (section 6).
+
+## 6. Verify the deployment (PL-PP-WP03-63)
+
+- `firebase functions:list --project penningtonlabs-baileyscart`: exactly the 19 callables and 2 scheduled functions, all `us-central1`, Node 22.
+- Cloud Scheduler: two jobs, UTC, "every 15 minutes" and "every 60 minutes", retry count 0.
+- Firestore rules in the console equal `backend/firestore.rules` at the deployed commit (compare SHA-256 of the text).
+- A callable request without an App Check token is rejected (`curl` with an ID token only: HTTP 401).
+- `https://<domain>/.well-known/assetlinks.json` is served as `application/json` and validates.
+- `https://<domain>/join#ABCD…`: Cloud Logging / Hosting logs show `/join` with no fragment.
+
+## 7. App Check: monitoring is not enforcement (PL requirement 5)
+
+| Surface | Mode | Acceptance |
+|---|---|---|
+| Callables (all 19) | **Enforced in code from the first deployment** (`enforceAppCheck: true` outside the demo emulator) | Request without a token rejected (section 6) |
+| Firestore (direct list reads) | Start in **monitoring**: console metrics only, unverified requests still allowed. **Temporary.** | Enforce after both phones show only verified requests; acceptance = a read without a valid token fails |
+| Authentication | Same staging as Firestore, if App Check enforcement is available for the project's Auth configuration | As Firestore |
+
+Monitoring results are never reported as enforcement. PL-PP-WP03-66 passes only with Firestore enforcement ON.
+
+## 8. Containment for the first deployment (PL requirement 4)
+
+There is no previous known-good hosted release, so "rollback" means containment plus a forward fix. Use the least drastic step that stops the problem:
+
+1. **Stop new installs and updates:** Play Console, internal track: halt the release or remove testers.
+2. **Stop new accounts:** Authentication > Settings > User actions: disable sign-up.
+3. **Stop all client reads:** `firebase deploy --config firebase.lockdown.json --only firestore:rules --project penningtonlabs-baileyscart` (deny-all; `backend/firestore.lockdown.rules`).
+4. **Stop all callables and jobs:** `firebase functions:delete <names> --region us-central1 --project penningtonlabs-baileyscart --force`. The app then shows errors; local data stays encrypted on the phones.
+5. **Take the site down:** `firebase hosting:disable --project penningtonlabs-baileyscart`. Invite links fall back to manual codes.
+6. **Last resort:** disable billing on the project. This stops everything and can lose resources.
+
+Restore by redeploying the fixed, merged commit (section 5). The data is test data only; there are no backups (Firestore point-in-time recovery is not enabled).
+
+## 9. Account deletion requests without the app (PL requirement 2)
+
+The public page `/delete-account` tells people to email the PL-approved contact address from their account's address.
+
+1. Reply **to the sender's address** asking them to confirm. Do nothing until they confirm from that same address.
+2. Run, with your own Application Default Credentials (`gcloud auth application-default login`; no key file):
+
+   ```bash
+   cd backend/functions && npm ci && npm run build && cd ../..
+   node scripts/ops/delete-account.mjs --project penningtonlabs-baileyscart --email <address> --confirm <address>
+   ```
+
+   It runs the same deletion as the app (`account.delete`), prints `COMPLETED` or `IN_PROGRESS` and a hashed record ID, never the uid. `NO_ACCOUNT` (exit 3): tell the person no account uses that address.
+3. `IN_PROGRESS` finishes through the scheduled deletion job; the lifecycle job reports anything overdue.
+4. Reply that the deletion is done. Delete the email thread after 30 days.
+
+## 10. Scheduled jobs: evidence (PL requirement 3, PL-PP-WP03-64)
+
+Each run logs one line `scheduled-work` with counts only (`job`, `account_<OUTCOME>`, `purge_<OUTCOME>`, `recovery_<OUTCOME>`, `overduePurgeJobs`, `overdueAccountDeletions`, `durationMs`). Logs Explorer query:
+
+```text
+resource.type="cloud_run_revision" jsonPayload.message="scheduled-work"
+```
+
+Measured, not assumed: the 24-hour cleanup target is met when `overduePurgeJobs` and `overdueAccountDeletions` stay 0, and the time from a deletion request to its purge is read from the purge job's `completedAt` minus the family's `deletionPendingAt`.
+
+## 11. Physical-phone storage tests (P11, PL-PP-WP03-67)
+
+No network or hosted project is needed. Per phone:
+
+1. Enable developer options and USB debugging; connect; `adb devices`.
+2. `cd android && ./gradlew --offline :core:storage:connectedDebugAndroidTest`
+3. Collect the `KEYSTORE securityLevel=…` evidence line (EncryptionIsolationTest): pass = `TRUSTED_ENVIRONMENT` or `STRONGBOX`. `SOFTWARE` is a finding, not a pass.
+4. DUR-4 (power loss during writes): there is no on-device harness for this yet; the existing DurabilityTest covers process death, not power loss. When the phones are available, CODI adds a debug-only write loop with a commit counter, the PL forces a power-off (hold the power button) during writes, and the recovery check after restart compares the database with the last acknowledged commit. A forced power-off is not a true battery pull; that limit is recorded with the result.
+5. Remove the test app afterwards (`adb uninstall` of the test packages).

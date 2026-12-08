@@ -429,6 +429,26 @@ These entries close BC-STORAGE-REL-SR2, the Android platform-compatibility verif
 - Physical ARM64, hardware-backed Keystore and DUR-4 (BC-SR2-NOT-VERIFIED), and the rest of the release-readiness storage gate (BC-LP3-DEFER-REL, as narrowed by BC-SR1-DEFER-REL and BC-SR2-RESOLVED).
 - Everything listed as still open after v1.22 that is not closed above.
 
+### BC-PLAY-READY-01 R4a authorization (register v1.24)
+
+Source: "CODI — R4a PROJECT LEAD AUTHORIZATION" (penguinPrime, 2026-12-07, after CipherMuse review of the R4 readiness checkpoint). R4a is local implementation only; procedures are in `docs/R4_HOSTED_RUNBOOK.md`.
+
+| ID | Decision | Owner | Date | Source |
+|---|---|---|---|---|
+| BC-R4-P1 | Firebase project ID `penningtonlabs-baileyscart`, **subject to availability** at project creation. Recorded in `config/hosted-firebase.json` and `backend/functions/src/hostedProject.ts`. | PL | 2026-12-07 | R4a authorization |
+| BC-R4-P2 | Region `us-central1` for Firestore (permanent) and Cloud Functions. | PL | 2026-12-07 | As BC-R4-P1 |
+| BC-R4-P3 | Proposed budget $10/month, alerts at 50%, 90% and 100%; investigate service-specific spend caps (runbook section 3). **Billing activation not authorized.** | PL | 2026-12-07 | As BC-R4-P1 |
+| BC-R4-P4 | "Billing not offered" provider in the approved hosted project only. Missing, malformed, unknown, pending or non-NONE purchase states fail closed. `families.create` writes the explicit NOT_OFFERED record. | PL | 2026-12-07 | As BC-R4-P1 |
+| BC-R4-P5 | Strict Play Integrity App Check policy; Authentication and Firestore enforcement staged (monitoring first, which is never reported as enforcement). Callables stay enforced in code. | PL | 2026-12-07 | As BC-R4-P1 |
+| BC-R4-P6 | Narrow project-specific guard exceptions: the approved project ID in `backend/.firebaserc` only; one API key, only in the release `HostedEnvironment.kt`; never in debug sources. All other protections preserved. The gitleaks allowlist entry for the exact key is added in R4b. | PL | 2026-12-07 | As BC-R4-P1 |
+| BC-R4-P7 | Firebase Hosting configuration prepared; **final domain decided before hosted configuration** (R4b). | PL | 2026-12-07 | As BC-R4-P1 |
+| BC-R4-P8 | Privacy and account-deletion pages drafted under Pennington Labs. **Public contact email and final content need PL approval** (`{{CONTACT_EMAIL}}`, `{{EFFECTIVE_DATE}}` placeholders; `check-hosting.mjs --deploy` refuses them). | PL | 2026-12-07 | As BC-R4-P1 |
+| BC-R4-P9 | Plan two tester accounts and one deletion-test account. **Real account creation not authorized.** | PL | 2026-12-07 | As BC-R4-P1 |
+| BC-R4-P10 | versionCode 2, versionName 0.2.0. | PL | 2026-12-07 | As BC-R4-P1 |
+| BC-R4-P11 | Local physical-device storage testing approved as devices become available (hardware Keystore, DUR-4, ARM64). | PL | 2026-12-07 | As BC-R4-P1 |
+| BC-R4-PLAY-V1 | **PL-reported:** versionCode 1 / 0.1.0 installed from Google Play internal testing on one physical phone and showed the fail-closed "Service isn't available yet" screen. First-device delivery verified; PL-PP-WP03-61 stays open (second phone, app-signing fingerprint, Play-delivered APK checks). | PL | 2026-12-07 | R4 kickoff |
+| WP03-S3B-B2B3-GATE (reaffirmed) | **Gate C remains CLOSED.** No Firebase project creation, billing activation, cloud deployment, real Firebase accounts, Play Billing or RTDN activation, merge or release without separate PL approval. | PL | 2026-12-07 | As BC-R4-P1 |
+
 ## Open decisions raised by WP-00 (not decided)
 
 | ID | Question | Raised by | Notes |

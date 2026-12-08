@@ -16,7 +16,7 @@ steps:
   - "Positive control: the debug APK passed as the release APK"
   - "Negative controls NC-162 (placeholder ID restored) and NC-163 (debug suffix removed)"
 expected:
-  - "Release APK and universal APK: package com.penningtonlabs.baileyscart, versionCode 1, versionName 0.1.0, identical between the two"
+  - "Release APK and universal APK: package com.penningtonlabs.baileyscart with the versionCode and versionName of build.gradle.kts (R3: 1 / 0.1.0; R4a, PL P10: 2 / 0.2.0), identical between the two"
   - "Debug APK: package com.penningtonlabs.baileyscart.debug"
   - "No entry of the bundle or either APK contains com.penningtonlabs.baileyscart.wp00placeholder (UTF-8 or UTF-16LE)"
   - "Positive control and both negative controls: the check FAILs"

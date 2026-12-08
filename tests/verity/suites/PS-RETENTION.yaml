@@ -13,3 +13,6 @@ status_source: docs/wp03/evidence/EVIDENCE_MANIFEST.md
 scope_note_bc_play_ready_r2: "BC-PLAY-READY-01 R2 (PL-authorized 2026-12-04): leave family, remove member, delete account, the content purge and account-cleanup workers, and the device-side purge on the local Emulator Suite. Local evidence; FORGE and GAI D4 pending. The R2 purge deletes family content (R-1); legal hold and backups are not claimed."
 proofpoints_in_bc_play_ready_r2:
   - PL-PP-WP03-56 (partial)
+scope_note_bc_play_ready_r4a: "BC-PLAY-READY-01 R4a: hosted scheduling of the R2 deletion and the recovery-deadline work (two scheduled functions), with transactional leases for overlapping runs and count-only evidence logs. Emulator evidence; hosted measurement needs Gate C."
+proofpoints_in_bc_play_ready_r4a:
+  - PL-PP-WP03-64 (partial)

@@ -300,6 +300,15 @@ Platform limitations:
   - a `google-services.json`, `GoogleService-Info.plist` or service-account file (tracked, untracked or ignored)
   - a non-`demo-*` project ID in a `.firebaserc`
   - a Google API key, OAuth client ID, `firebaseio.com`/`firebaseapp.com` host, or the google-services Gradle plugin in tracked or untracked files
+- **R4a exception (PL decision P6, 2026-12-07):** `config/hosted-firebase.json` names the one approved hosted project, `penningtonlabs-baileyscart`. The guard then also allows that project ID in `backend/.firebaserc` only, and one API key equal to the config's `apiKey`, only in the release `HostedEnvironment.kt` (null in R4a, so still no key at all). Neither may appear in a debug source set, and `backend/functions/src/hostedProject.ts` must name the same project. Everything else above still fails.
+
+## Hosted Firebase (BC-PLAY-READY-01 R4)
+
+Gate C is CLOSED: nothing is created, billed or deployed yet. `docs/R4_HOSTED_RUNBOOK.md` holds the prepared procedures: which signing fingerprint goes where, cost controls, the console steps, deployment and its verification, App Check monitoring versus enforcement, first-deployment containment, account deletion requests without the app, and the physical-phone storage tests.
+
+- `node scripts/check-hosting.mjs` (FORGE, template mode) checks the Hosting site in `backend/hosting/public`; `--deploy` additionally refuses placeholders, a missing domain or a missing `assetlinks.json`.
+- `node scripts/make-assetlinks.mjs` writes `assetlinks.json` with the Play app-signing fingerprint only, once it is recorded in `config/signing-fingerprints.json`.
+- `node scripts/ops/delete-account.mjs` runs an operator account deletion (requests received through the public deletion page).
 
 ## Known local-environment issue
 

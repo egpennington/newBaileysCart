@@ -1,0 +1,30 @@
+# New in BC-PLAY-READY-01 R4a (PL authorization 2026-12-07, PL requirement 3).
+id: PL-PP-WP03-64
+name: "Hosted cleanup scheduling: the deletion tick finishes account deletions and family purges and the lifecycle tick moves expired recoveries to DELETION_PENDING and reports overdue work; overlapping runs never double-process or mis-record a record; every tick logs counts only; the 24-hour target is measured"
+feature: "backend/functions/src/workers/scheduledWork.ts; deletionWorkers.ts (claimWork leases, lease-checked recordFailure); index.ts (scheduledDeletionWork, scheduledLifecycleWork)"
+suite: PS-RETENTION
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: system
+slice: "BC-PLAY-READY-01 R4a (Emulator Suite; hosted scheduling needs Gate C)"
+slice_coverage: "PARTIAL. Tick logic, leases and logging verified on the emulators. Cloud Scheduler execution and the measured 24-hour target on the hosted project are NOT_RUN."
+preconditions:
+  - "R4a tree; Auth and Firestore emulators"
+steps:
+  - "Run test/emulator/r4aHosted.test.ts (leases, ticks, overdue report) and the R2 deletion suites"
+  - "Negative controls NC-169 (claim bypassed) and NC-170 (failure recorded without the lease check)"
+  - "Hosted (R4): read the scheduled-work log lines and purge timestamps (runbook section 10)"
+expected:
+  - "Two concurrent runs or ticks on one record: exactly one COMPLETED/PURGED, no RETRY_SCHEDULED or FAILED_REVIEW"
+  - "A run that lost its lease writes nothing; an expired lease is taken over and finished"
+  - "Tick log lines carry counts only (no uid, family ID or name)"
+  - "Hosted: overdue counts stay 0; deletion-to-purge time within 24 hours"
+evidence:
+  - "C:/dev/bc-r4a-evidence/backend (emulator logs); nc/NC-169, NC-170"
+depths:
+  D1: "n/a"
+  D2: "local PASS: full emulator suite 490/491 with the one failure an R4a test assertion (fixed; affected suites 50/50 on rerun); NC-169, NC-170 CAUGHT on attempt 2 (attempt-1 mutations did not compile; INVALID records kept)"
+  D3: "NOT_RUN (hosted)"
+  D4: "NOT_RUN (GAI)"
+status: "PARTIAL: local D2 PASS on the emulators; FORGE and GAI D4 pending; hosted measurement NOT_RUN"

@@ -1,0 +1,26 @@
+# New in BC-PLAY-READY-01 R4a (PL authorization 2026-12-07). Prepared only: needs Gate C and a deployment.
+id: PL-PP-WP03-63
+name: "The deployed backend matches its merged commit: 19 callables and 2 scheduled functions in us-central1 on Node 22, instance caps, UTC schedules without retries, Firestore rules and indexes equal to the repository, App Check rejecting a callable request without a token"
+feature: "backend/functions/src/index.ts (setGlobalOptions, onSchedule); backend/firebase.json; docs/R4_HOSTED_RUNBOOK.md sections 5 and 6"
+suite: PS-BUILD-SUPPLY-CHAIN
+risk: critical
+owner: PL
+independent_reviewer: GAI
+level: system
+slice: "BC-PLAY-READY-01 R4 (hosted deployment)"
+slice_coverage: "NOT_RUN. R4a verifies the deployment options in source (unit tests, NC-171); the deployed state needs Gate C, the project and a PL-run deployment."
+preconditions:
+  - "Gate C opened for R4; project created; R4b merged"
+steps:
+  - "Deploy per runbook section 5 from the merged commit"
+  - "Verify per runbook section 6; record CLI output and console screenshots"
+expected:
+  - "Function list, region, runtime, caps and schedules as named; rules SHA-256 equals the repository file at the deployed commit; callable without App Check: HTTP 401"
+evidence:
+  - "Pending (deployment evidence folder)"
+depths:
+  D1: "n/a"
+  D2: "R4a: source-level deployment options PASS (unit tests); deployed state NOT_RUN"
+  D3: "NOT_RUN"
+  D4: "NOT_RUN (GAI)"
+status: "NOT_RUN: prepared; awaits Gate C and a deployment"
