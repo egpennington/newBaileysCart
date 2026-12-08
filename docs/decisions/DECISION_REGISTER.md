@@ -449,6 +449,19 @@ Source: "CODI — R4a PROJECT LEAD AUTHORIZATION" (penguinPrime, 2026-12-07, aft
 | BC-R4-PLAY-V1 | **PL-reported:** versionCode 1 / 0.1.0 installed from Google Play internal testing on one physical phone and showed the fail-closed "Service isn't available yet" screen. First-device delivery verified; PL-PP-WP03-61 stays open (second phone, app-signing fingerprint, Play-delivered APK checks). | PL | 2026-12-07 | R4 kickoff |
 | WP03-S3B-B2B3-GATE (reaffirmed) | **Gate C remains CLOSED.** No Firebase project creation, billing activation, cloud deployment, real Firebase accounts, Play Billing or RTDN activation, merge or release without separate PL approval. | PL | 2026-12-07 | As BC-R4-P1 |
 
+### BC-SEC-NPM-REM02 and R4a resumption (register v1.25)
+
+Source: "CODI — REM02 FINAL APPROVAL & R4a RESUMPTION" (penguinPrime, 2026-12-08), after GAI PASS/GO on PR #50 (`7d81690`) and CipherMuse concurrence.
+
+| ID | Decision | Owner | Date | Source |
+|---|---|---|---|---|
+| BC-SEC-NPM-DEC04 | Authorized (2026-12-08) to add GHSA-343g-5v7x-x325 and GHSA-5qxq-cgm8-6j7r to the `tar@7.5.24` exception, same scope and expiry. Implemented as PR #49 (`d1fe9f0`); **superseded by BC-SEC-NPM-REM02 and closed unmerged.** | PL | 2026-12-08 | "DEC04 AND TAR 8 REMEDIATION AUTHORIZATION" |
+| BC-SEC-NPM-REM02 | **Permanent `tar` remediation, merged** (PR #50, `develop@d5f6e0a`, FORGE run 47995119427 12/12, GAI PASS/GO). `tar` pinned to 8.1.5; `re2` replaced by the development-only stub `@penningtonlabs/re2-absent`, removing `node-gyp`. The `tar` exception (BC-SEC-NPM-DEC01 to DEC04) is **retired**: no-exception npm gate, empty osv allowlist, no `osv-scanner.toml`. Production dependencies unchanged. Record: `docs/BUILD.md`. | PL | 2026-12-08 | This authorization |
+| BC-R4a-RESUME | R4a (PR #48) resumes on `develop@d5f6e0a` (merge `346f1ea`); FORGE, then GAI D4, then separate PL merge approval. | PL | 2026-12-08 | This authorization |
+| BC-R4b-OPEN-1 | **Outstanding R4b requirement:** verify the actual Cloud Functions deployment packaging with the REM02 stub (runbook section 6). | PL | 2026-12-08 | This authorization |
+| BC-R4b-OPEN-2 | **Outstanding R4b requirement:** verify the Hosting security headers on the hosted domain; the local Hosting emulator does not return them (runbook section 6, PL-PP-WP03-65). | PL | 2026-12-08 | This authorization |
+| WP03-S3B-B2B3-GATE (reaffirmed) | **Gate C remains CLOSED.** No cloud creation, billing activation or deployment; no R4a merge without separate PL approval. | PL | 2026-12-08 | This authorization |
+
 ## Open decisions raised by WP-00 (not decided)
 
 | ID | Question | Raised by | Notes |
