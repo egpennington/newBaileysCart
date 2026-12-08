@@ -13,7 +13,7 @@
 import type { CancellationOutcome, ProviderLiability } from "../domain/lifecycle.js";
 
 /** FAKE_PLAY_API: the B1 Play-semantics adapter over the deterministic fake Play API. */
-export type ProviderSource = "FAKE_PROVIDER" | "FAKE_PLAY_API" | "UNAVAILABLE";
+export type ProviderSource = "FAKE_PROVIDER" | "FAKE_PLAY_API" | "UNAVAILABLE" | "NOT_OFFERED";
 
 /**
  * Current authoritative state of a bound purchase (B1; `subscriptionsv2.get` semantics). Used by the

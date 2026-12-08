@@ -4,6 +4,7 @@
  * reservation]. All records are written in one Firestore transaction.
  */
 import { Timestamp } from "firebase-admin/firestore";
+import { notOfferedBillingRecord } from "../billing/notOfferedProvider.js";
 import type { DocumentReference, Firestore, Transaction } from "firebase-admin/firestore";
 import { successEnvelope } from "../contract/envelope.js";
 import type { SuccessEnvelope } from "../contract/envelope.js";
@@ -44,6 +45,7 @@ export interface CreateFamilyData {
 /** Write steps, in order. Tests use `beforeWrite` to inject a failure part-way (rollback evidence). */
 export type CreateWriteStep =
   | "family"
+  | "billing"
   | "ownerMember"
   | "userOwnerClaim"
   | "reverseMembership"
@@ -134,6 +136,9 @@ export function familiesCreateHandler(deps: CreateDeps) {
               }),
           schemaVersion: SCHEMA_VERSION,
         });
+        // R4a (PL P4): an explicit "billing not offered" record. The hosted provider treats a missing
+        // record as UNRESOLVED, so only families created with this record can be closed or deleted.
+        write("billing", db.doc(paths.familyBilling(familyId)), notOfferedBillingRecord(now, SCHEMA_VERSION));
         write("ownerMember", db.doc(paths.familyMember(familyId, actor.uid)), {
           role: "OWNER",
           state: "ACTIVE",
