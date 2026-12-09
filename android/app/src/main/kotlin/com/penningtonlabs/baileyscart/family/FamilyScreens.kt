@@ -160,6 +160,7 @@ private fun NameScreen(ui: FamilyUi.NeedsName, vm: FamilyViewModel) {
     Button(onClick = { vm.saveName(name) }, enabled = !ui.busy, modifier = Modifier.testTag("save_name")) { Text("Continue") }
     if (ui.busy) Text("Working…", modifier = Modifier.testTag("busy"))
     Message(ui.message)
+    DeleteAccountEntry(vm)
 }
 
 @Composable
@@ -186,6 +187,7 @@ private fun UnverifiedScreen(ui: FamilyUi.Unverified, vm: FamilyViewModel) {
     JoinEntry(vm, busy = false)
     TextButton(onClick = vm::requestSignOut, modifier = Modifier.testTag("sign_out")) { Text("Sign out") }
     Message(ui.message)
+    DeleteAccountEntry(vm)
 }
 
 // ---- no family yet: create or join --------------------------------------------------------------
@@ -213,6 +215,7 @@ private fun NoFamilyScreen(ui: FamilyUi.NoFamily, vm: FamilyViewModel) {
     }
     if (ui.busy) Text("Working…", modifier = Modifier.testTag("busy"))
     Message(ui.message)
+    DeleteAccountEntry(vm)
 }
 
 /** AC-5: type a code, or tap Paste (the clipboard is read only on that tap). Either way, a preview comes first. */
@@ -511,6 +514,15 @@ private fun SettingsPage(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
     if (!ui.isOwner) {
         TextButton(onClick = vm::requestLeave, modifier = Modifier.testTag("leave_family")) { Text("Leave ${ui.familyName ?: "this family"}") }
     }
+    DeleteAccountEntry(vm)
+}
+
+/**
+ * F-1 (PL rule 6): personal account deletion for every signed-in user. Shown in Settings (in a family)
+ * and on the name, verification and no-family screens. The dialog explains from a fresh session.
+ */
+@Composable
+private fun DeleteAccountEntry(vm: FamilyViewModel) {
     TextButton(onClick = vm::requestDeleteAccount, modifier = Modifier.testTag("delete_account")) { Text("Delete account") }
 }
 
@@ -542,18 +554,20 @@ private fun LeaveDialog(prompt: LeavePrompt, vm: FamilyViewModel) {
 @Composable
 private fun DeleteAccountDialog(prompt: DeletePrompt, vm: FamilyViewModel) {
     var password by remember { mutableStateOf("") }
-    val consequence = if (prompt.owner) {
-        "${prompt.familyName ?: "Your family"} will be closed for everyone, right away, and its list deleted. This can't be undone."
-    } else {
-        "You'll leave all your families. Things you added stay on their lists. This can't be undone."
-    }
+    // F-1: the explanation comes from a fresh session (DeleteConsequences); null while checking.
+    val consequence = DeleteConsequences.text(prompt.consequence)
+    val ready = DeleteConsequences.canConfirm(prompt.consequence)
     AlertDialog(
         onDismissRequest = vm::cancelDeleteAccount,
         modifier = Modifier.semantics { testTagsAsResourceId = true },
         title = { Text("Delete your account?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("$consequence Your name and sign-in are deleted, and this phone's copies are removed.", modifier = Modifier.testTag("delete_detail"))
+                if (consequence == null) {
+                    Text("Checking your families…", modifier = Modifier.testTag("delete_checking"))
+                } else {
+                    Text(consequence, modifier = Modifier.testTag("delete_detail"))
+                }
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
@@ -567,7 +581,7 @@ private fun DeleteAccountDialog(prompt: DeletePrompt, vm: FamilyViewModel) {
             }
         },
         confirmButton = {
-            Button(onClick = { vm.confirmDeleteAccount(password) }, enabled = !prompt.busy, modifier = Modifier.testTag("delete_confirm")) {
+            Button(onClick = { vm.confirmDeleteAccount(password) }, enabled = ready && !prompt.busy, modifier = Modifier.testTag("delete_confirm")) {
                 Text(if (prompt.busy) "Deleting…" else "Delete account")
             }
         },
