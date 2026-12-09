@@ -16,8 +16,12 @@ set -euo pipefail
 
 root="$(cd "${1:-.}" && pwd)"
 GL="${GITLEAKS:-./gitleaks}"
-[ -x "$GL" ] || GL="$(command -v gitleaks || true)"
+[ -x "$GL" ] || [ -x "$GL.exe" ] || GL="$(command -v gitleaks || true)"
 [ -n "$GL" ] || { echo "FAIL: gitleaks binary not found (set GITLEAKS)"; exit 2; }
+# Absolute path: every case runs from its own temporary directory (FORGE run 48403424815 failed with
+# exit 127 because a relative ./gitleaks no longer resolved after the cd).
+case "$GL" in /*|[A-Za-z]:*) ;; *) GL="$(cd "$(dirname "$GL")" && pwd)/$(basename "$GL")" ;; esac
+"$GL" version >/dev/null 2>&1 || { echo "FAIL: gitleaks at $GL does not run"; exit 2; }
 py=""
 for c in python3 python; do
   if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import json' >/dev/null 2>&1; then py="$c"; break; fi
@@ -52,8 +56,14 @@ run_case() {
   local d="$work/$name"
   mkdir -p "$d/$(dirname "$rel")"
   printf '%s\n' "$line" > "$d/$rel"
+  local rc=0
   (cd "$d" && "$GL" dir --config "$CONFIG" --redact --no-banner --no-color --exit-code 0 \
-      --report-format json --report-path "$work/$name.json" . >/dev/null 2>&1)
+      --report-format json --report-path "$work/$name.json" . >/dev/null 2>&1) || rc=$?
+  if [ "$rc" -ne 0 ] || [ ! -s "$work/$name.json" ]; then
+    printf 'FAIL %-44s gitleaks did not complete (exit %s)\n' "$name" "$rc"
+    failures=$((failures + 1))
+    return 0
+  fi
   local summary
   summary="$("$py" - "$work/$name.json" <<'PY'
 import json, sys
