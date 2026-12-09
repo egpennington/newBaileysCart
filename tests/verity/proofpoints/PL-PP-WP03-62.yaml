@@ -26,4 +26,4 @@ depths:
   D2: "local PASS: guard PASS on the repository; 19 guard self-tests PASS (real repository, allowed shape, 16 violations, no-config case); NC-172a, NC-172b CAUGHT"
   D3: "FORGE PASS (runs 48002032717, 48008184155)"
   D4: "PASS/GO (GAI, R4a PR #48, PL-relayed)"
-status: "PARTIAL: local D2 PASS; D3 FORGE PASS; D4 GAI PASS/GO; real values in R4b | R4a merged (develop@f4eb762): FORGE D3 PASS (PR run 48002032717 12/12; post-merge run 48008184155 12/12); GAI D4 PASS/GO (PL-relayed; report to be filed)"
+status: "PARTIAL: local D2 PASS; D3 FORGE PASS; D4 GAI PASS/GO; R4b (2026-12-09): exercised with the real values locally (approved key in the release HostedEnvironment.kt only; NC-190, NC-195 CAUGHT), FORGE pending | R4a merged (develop@f4eb762): FORGE D3 PASS (PR run 48002032717 12/12; post-merge run 48008184155 12/12); GAI D4 PASS/GO (PL-relayed; report to be filed)"

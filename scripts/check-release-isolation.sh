@@ -132,6 +132,18 @@ launchers=$(grep -c "^launchable-activity: name=" "$OUT/aapt2-badging.txt" || tr
 [ "$launchers" = "1" ] || manifest_errors=$((manifest_errors + 1))
 grep -qF "launchable-activity: name='com.penningtonlabs.baileyscart.family.FamilySyncActivity'" "$OUT/aapt2-badging.txt" || manifest_errors=$((manifest_errors + 1))
 grep -qF 'com.penningtonlabs.baileyscart.MainActivity' "$m" && manifest_errors=$((manifest_errors + 1))
+# R4b (P7): App Links. Pair each <data> element's scheme with its host: the https hosts must be exactly
+# the canonical domain, with autoVerify. Library custom-scheme filters (Firebase Auth's genericidp:// and
+# recaptcha:// on host firebase.auth) are not App Links and are listed for the record only.
+awk '/E: data/ {if (s!="" || h!="") print s" "h; s=""; h=""; d=1; next} /E: / {if (d) print s" "h; d=0; s=""; h=""; next}
+     d && /:scheme\(/ {match($0, /="[^"]*"/); s=substr($0, RSTART+2, RLENGTH-3)}
+     d && /:host\(/ {match($0, /="[^"]*"/); h=substr($0, RSTART+2, RLENGTH-3)}
+     END {if (d) print s" "h}' "$m" | sort -u > "$OUT/manifest-links.txt"
+https_hosts=$(awk '$1=="https" {print $2}' "$OUT/manifest-links.txt" | sort -u | tr '\n' ' ')
+[ "$https_hosts" = "baileyscart.com " ] || manifest_errors=$((manifest_errors + 1))
+grep -qE ':autoVerify\([^)]*\)=(true|0xffffffff)' "$m" || manifest_errors=$((manifest_errors + 1))
+grep -qvE '^(https baileyscart\.com|genericidp firebase\.auth|recaptcha firebase\.auth| )$' "$OUT/manifest-links.txt" && manifest_errors=$((manifest_errors + 1))
+echo "https link hosts: ${https_hosts:-none}" > "$OUT/manifest-hosts.txt"
 echo "package=$package manifest_errors=$manifest_errors" > "$OUT/manifest-check.txt"
 
 # ---- network security config (resolved through the resource table: release paths are shortened) ---

@@ -1,6 +1,27 @@
 # FORGE secret scan configuration (PL-PP-WP00-02).
-# Uses the gitleaks default ruleset. No allowlist entries: any finding blocks the gate.
+# Uses the gitleaks default ruleset. Any finding blocks the gate, with ONE exception:
+#
+# BC-PLAY-READY-01 R4b (PL decision P6, register v1.24/v1.26; console step 10, 2026-12-09): the
+# Firebase Android API key of the approved project penningtonlabs-baileyscart. It is a public client
+# identifier, not a secret: Google Cloud restricts it to com.penningtonlabs.baileyscart with the three
+# Play app-signing SHA-1 fingerprints and to four APIs, and every callable requires App Check. The
+# exception matches ONLY this exact key value, ONLY for the gcp-api-key rule, and ONLY in the two files
+# that must hold it (pinned by scripts/forge/tests/r4b-hosted-config.test.mjs and by
+# scripts/check-no-real-firebase.sh). Any other key, file or rule still fails. The hyphens in the
+# pattern are escaped so this file does not itself contain a literal copy of the key (the key may
+# appear only in the two files above).
 title = "newBaileysCart gitleaks config"
 
 [extend]
 useDefault = true
+
+[[allowlists]]
+description = "R4b: the restricted Firebase Android API key of penningtonlabs-baileyscart, in its two approved files only"
+targetRules = ["gcp-api-key"]
+condition = "AND"
+regexTarget = "secret"
+regexes = ['''^AIzaSyCXmW\-CiF\-x8jbT3c4hzLy\-4\-mkRFVP_MU$''']
+paths = [
+  '''^android/app/src/release/kotlin/com/penningtonlabs/baileyscart/family/HostedEnvironment\.kt$''',
+  '''^config/hosted-firebase\.json$''',
+]

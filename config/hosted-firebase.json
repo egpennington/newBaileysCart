@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "decision": "BC-PLAY-READY-01 R4a, PL decisions P1, P2, P6, P7 (2026-12-07). Public client identifiers only; never secrets. P7 decided 2026-12-08: baileyscart.com.",
+  "decision": "BC-PLAY-READY-01 R4a, PL decisions P1, P2, P6, P7 (2026-12-07). Public client identifiers only; never secrets. P7 decided 2026-12-08: baileyscart.com. Step 10 (2026-12-09): Android app ID and the restricted Android API key (public client identifiers; the key is restricted to the package and the three Play app-signing SHA-1s, and to four APIs).",
   "projectId": "penningtonlabs-baileyscart",
   "region": "us-central1",
   "androidPackage": "com.penningtonlabs.baileyscart",
-  "androidAppId": null,
-  "apiKey": null,
+  "androidAppId": "1:76152746538:android:b4396a1a04c5caf0818953",
+  "apiKey": "AIzaSyCXmW-CiF-x8jbT3c4hzLy-4-mkRFVP_MU",
   "apiKeyFile": "android/app/src/release/kotlin/com/penningtonlabs/baileyscart/family/HostedEnvironment.kt",
   "hostingDomain": "baileyscart.com"
 }

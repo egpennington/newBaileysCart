@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- RELEASE ONLY. BC-PLAY-READY-01 R4b (PL decision P7, 2026-12-08): invite links on the canonical
+         product domain, https://baileyscart.com/join#<code>. autoVerify: Android checks
+         https://baileyscart.com/.well-known/assetlinks.json, which names exactly the three Play
+         app-signing certificates. Until that file is served, links open in the browser fallback page
+         and the user can still enter the code. The code travels in the fragment (B1). Debug keeps its
+         emulator-only host (src/debug). Release isolation requires exactly this host. -->
+    <application>
+        <activity
+            android:name=".family.FamilySyncActivity"
+            android:exported="true">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="baileyscart.com" android:path="/join" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>
