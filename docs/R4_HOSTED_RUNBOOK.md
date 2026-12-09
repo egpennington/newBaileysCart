@@ -32,7 +32,17 @@ Three certificates exist. Only their public fingerprints are ever recorded (`con
 
 ## 3. Cost controls (P3)
 
-The PL approved a **$10/month budget with alerts at 50%, 90% and 100%**. Billing activation is not yet authorized.
+The PL approved a **$10/month budget with alerts at 50%, 90% and 100%**. Blaze was activated on 2026-12-08 (register v1.26, BC-R4b-GATE-C).
+
+**Free-trial credits and the budget (2026-12-08):** the billing account has the Google Cloud free trial ($300, 90 days). By default a budget counts spend **after** credits, so it stays at $0 and **no alert fires while credits last**. In the budget's settings, untick **Credits** (and promotions), so the 50/90/100% alerts track gross usage. That's also what the R4 consumption measurement needs (cost per active family must not be hidden by credits).
+
+**Service-level spend cap on Cloud Run functions (PL-added, 2026-12-08, $5/month; its exact mechanism is pending PL verification and is not verified by CODI):** if it stops or throttles functions when reached, then until the next period or a manual reset:
+- every callable fails: the app can't sync, create or join families, add items, leave, remove or **delete an account in-app**;
+- **both scheduled jobs stop**: account cleanup, family purges and recovery deadlines stall, so the 24-hour target is missed. The durable records survive, and the jobs resume where they stopped once functions run again; the overdue report flags the backlog on its first run;
+- the operator deletion path still works (it runs from the PL's machine through the Admin SDK, not through Cloud Run), so deletion requests can still be honoured;
+- data is not lost: Firestore and Auth are unaffected; phones keep their encrypted copies and queue edits offline.
+
+**Operational rule:** treat reaching the cap as an incident. Check the cause (abuse, a loop or real growth), then raise or reset the cap deliberately; don't wait for the month to roll over, because deletion obligations are time-bound. The $10 budget's 50% alert ($5) arrives at about the same point. Record the cap's exact type, amount and behaviour in `C:\devc-r4b-evidence\console\` once verified.
 
 **Google budgets alert; they do not cap spending.** What R4a puts in place, and what exists per service (verify each in the console at activation; quotas and prices change):
 
@@ -53,7 +63,7 @@ Expected bill at two phones: $0 to $2 a month.
 1. Create project `penningtonlabs-baileyscart` (if refused, stop: R4b changes the ID under PL approval). Do not enable Google Analytics.
 2. Upgrade to Blaze on the approved billing account. Create the budget: $10/month, alerts 50/90/100%.
 3. Firestore: create the default database, **Native mode, location `us-central1`** (permanent).
-4. Authentication: enable Email/Password only. Turn on email enumeration protection. Set the email templates' app name to "Bailey's Cart".
+4. Authentication: enable Email/Password only. Turn on email enumeration protection. Set the email templates' app name to "Bailey's Cart". **Mandatory (PL, 2026-12-08): Settings > User actions: "Enable delete" OFF, "Enable create (sign-up)" ON.** Direct client deletion would bypass `account.delete`: no revocation, an owned family left unclosed, no durable deletion record, no cleanup. The app never deletes Auth users itself; the backend uses the Admin SDK, which this setting does not affect. Verify with the Identity Toolkit admin config (`GET https://identitytoolkit.googleapis.com/admin/v2/projects/penningtonlabs-baileyscart/config`, as the PL): expect `client.permissions.disabledUserDeletion: true` and no `disabledUserSignup: true`. Record the response in the evidence.
 5. Project settings > Add app > Android, package `com.penningtonlabs.baileyscart`; add the **Play app-signing** SHA-256. Do **not** download `google-services.json` into any worktree (the guard fails on it); read the app ID and API key from the console instead.
 6. App Check > Apps > Android: Play Integrity provider. Set the strict policy (P5): app recognized by Play, device integrity required.
 7. Play Console > App integrity > Play Integrity API: link the Google Cloud project.
