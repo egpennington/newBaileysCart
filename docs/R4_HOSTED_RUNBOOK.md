@@ -38,7 +38,7 @@ Play Console now shows Bailey's Cart on **quantum-ready (hybrid) app signing** (
 |---|---|---|
 | Current classical signing key | RSA 4096 | Android 17+ (hybrid, APK Signature Scheme v3.2, together with the PQC key); Android 13–16 enforce the "latest classical key" (v3.1) |
 | Post-quantum cryptography key | ML-DSA-65 | Android 17+ (v3.2) |
-| Previous app-signing key | RSA 4096 | older devices and legacy features. Google's page notes that older versions recognize "the legacy key" for some features. |
+| Previous app-signing key (downloaded as `deployment_cert.der`; "legacy deployment") | RSA 4096 | older devices and legacy features. Google's page notes that older versions recognize "the legacy key" for some features. |
 
 Google's instruction: "copy the fingerprints for three keys and register each of them with your API providers", and update `assetlinks.json` "with these fingerprints". Bailey's Cart supports Android 8.0+ (minSdk 26), so one release is verified with different keys on different phones. **Every consumer therefore gets the full set of three Play app-signing fingerprints. The upload certificate (`D8:8E…85:94`) is never registered anywhere.** Registering all three doesn't weaken security: they are all Google-held keys for this app; nothing else is added.
 
