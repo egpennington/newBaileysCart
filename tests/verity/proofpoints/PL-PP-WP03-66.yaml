@@ -1,4 +1,5 @@
 # New in BC-PLAY-READY-01 R4a (PL authorization 2026-12-07). Prepared only: the R4 real-phone acceptance.
+# BC-R4b F-1 (register v1.27): adds a partly registered deletion on a phone (PL-PP-WP03-71) to the hosted acceptance.
 id: PL-PP-WP03-66
 name: "Mom and Joe share Milk on two physical phones through hosted Firebase: Play-installed versionCode 2, sign-up with email verification, family, invite by link and code, preview and join, Milk both ways, restart, offline edits, revocation wipe, third-household isolation, leave, remove and account deletion, App Check enforced for callables and Firestore"
 feature: "Release HostedEnvironment (R4b); hosted backend (PL-PP-WP03-63); docs/R4_HOSTED_RUNBOOK.md"
@@ -15,9 +16,11 @@ steps:
   - "Run the R4 real-device acceptance criteria 1 to 10 with screenshots and log excerpts"
   - "Enable Firestore (and, if available, Auth) App Check enforcement; repeat the list read and a tokenless read"
   - "Direct client deletion (PL, 2026-12-08): with the deletion-test account, call Firebase Auth's client account deletion directly (Identity Toolkit accounts:delete with the account's ID token); then delete the same account through the app (account.delete)"
+  - "F-1 (register v1.27): sign up a further test account, and before verifying it or joining a family, delete it from the verification screen (Delete account, password); repeat with a verified account that has no family"
 expected:
   - "Every acceptance criterion met; Milk visible on the other phone in under 10 seconds; tokenless requests rejected with enforcement ON (monitoring results do not count)"
   - "Direct client deletion is REJECTED (admin-restricted operation; the exact error is recorded as observed) and the Auth user, memberships and family are unchanged; the account.delete pathway then SUCCEEDS: revocation, durable record, cleanup and Auth removal as in PL-PP-WP03-56"
+  - "F-1: each partly registered account is deleted through account.delete and has no Auth user left; no family, list or other account changes"
 evidence:
   - "Pending"
 depths:

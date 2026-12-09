@@ -155,8 +155,13 @@ const del = files.includes('delete-account.html') ? read(path.join(pub, 'delete-
 for (const needle of ['id="in-app"', 'id="without-app"', 'You do not need the app installed', 'from the email address you use to sign in', 'id="what-is-deleted"', 'id="what-is-kept"', "Bailey's Cart", 'mailto:']) {
   if (!del.includes(needle)) fail(`delete-account.html: missing "${needle}" (the no-app deletion request path)`);
 }
+// BC-R4b F-1 (PL rules 1-6, register v1.27; PL-PP-WP03-71): personal account deletion is described apart
+// from owner-authorized family deletion, and every signed-in user is told where Delete account is.
+for (const needle of ['your personal account', "Only a family's owner", 'whether or not they belong to a family', 'id="if-member"', 'The families themselves are not affected', 'A member cannot delete a family or another member', 'id="if-owner"', 'Your family is also closed and deleted', 'Your members keep their own accounts', 'Ownership cannot be passed']) {
+  if (!del.includes(needle)) fail(`delete-account.html: missing "${needle}" (F-1: personal vs owner-authorized family deletion)`);
+}
 const priv = files.includes('privacy.html') ? read(path.join(pub, 'privacy.html')) : '';
-for (const needle of ['What we collect', 'How long we keep it', 'href="/delete-account"', 'mailto:']) {
+for (const needle of ['What we collect', 'How long we keep it', 'href="/delete-account"', 'mailto:', 'personal account deletion', 'family deletion):</strong> only the owner']) {
   if (!priv.includes(needle)) fail(`privacy.html: missing "${needle}"`);
 }
 

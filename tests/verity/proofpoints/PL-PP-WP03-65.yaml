@@ -1,4 +1,5 @@
 # New in BC-PLAY-READY-01 R4a (PL authorization 2026-12-07, decisions P7, P8; PL requirements 1, 2).
+# BC-R4b F-1 (register v1.27): the served deletion page and privacy policy must also carry the personal-versus-family deletion sections (check-hosting; PL-PP-WP03-71).
 id: PL-PP-WP03-65
 name: "Public web pages and App Links: privacy and account-deletion pages under Pennington Labs with a deletion request path that needs no app; the /join page never sends or keeps the invite fragment; a strict CSP and no referrer; assetlinks.json names exactly the Play app-signing fingerprint, never the upload key"
 feature: "backend/hosting/public; backend/firebase.json hosting; scripts/check-hosting.mjs; scripts/make-assetlinks.mjs; config/signing-fingerprints.json; backend/functions/src/ops (operator deletion); scripts/ops/delete-account.mjs"

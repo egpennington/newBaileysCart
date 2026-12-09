@@ -1,4 +1,5 @@
 # New in BC-PLAY-READY-01 R2 (PL authorization 2026-12-04).
+# BC-R4b F-1 (register v1.27): deletion from the name, verification and no-family screens uses this same device path; see PL-PP-WP03-71. This ProofPoint is unchanged.
 id: PL-PP-WP03-57
 name: "R2 device side: a leave or account deletion purges this phone's encrypted copies key first only after the server decided; a removed or closed family is purged at the next server contact, including after offline edits, which are never sent; the message tells a closed family from a lost membership"
 feature: "android/app/src/main/kotlin/com/penningtonlabs/baileyscart/family/FamilyExit.kt, FamilySyncEngine.kt (RevokeReason, discardAfterLeave), FamilyViewModel.kt, FamilyScreens.kt, FirebaseAdapters.kt (AccountBackend)"

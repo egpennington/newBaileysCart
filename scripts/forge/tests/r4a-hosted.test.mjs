@@ -119,7 +119,7 @@ const csp = (fb, value) => {
   return fb;
 };
 
-describe('Hosting site (PL-PP-WP03-65; NC-173, NC-174, NC-175 detectors)', () => {
+describe('Hosting site (PL-PP-WP03-65; NC-173, NC-174, NC-175 detectors; F-1 NC-211, PL-PP-WP03-71)', () => {
   test('the real site passes in template mode and is deploy-ready except for the PL-approval placeholders', () => {
     const ok = hosting(root);
     assert.equal(ok.status, 0, ok.stdout);
@@ -149,6 +149,10 @@ describe('Hosting site (PL-PP-WP03-65; NC-173, NC-174, NC-175 detectors)', () =>
     ['NC-174: a referrer is sent', { 'backend/firebase.json': json((fb) => { fb.hosting.headers[0].headers = fb.hosting.headers[0].headers.filter((h) => h.key !== 'Referrer-Policy'); return fb; }) }, /Referrer-Policy must be no-referrer/],
     ['NC-175: the no-app deletion path is missing', { [`${PUB}/delete-account.html`]: (s) => s.replace(/<h2 id="without-app">[\s\S]*?<h2 id="what-is-deleted">/, '<h2 id="what-is-deleted">') }, /missing "id="without-app""/],
     ['NC-175: the deletion page loses the "what is kept" disclosure', { [`${PUB}/delete-account.html`]: (s) => s.replace('id="what-is-kept"', 'id="kept"') }, /missing "id="what-is-kept""/],
+    // BC-R4b F-1 NC-211 detectors (PL-PP-WP03-71): personal vs owner-authorized family deletion.
+    ['NC-211: the deletion page loses the family-member section', { [`${PUB}/delete-account.html`]: (s) => s.replace(/<h3 id="if-member">[\s\S]*?<h3 id="if-owner">/, '<h3 id="if-owner">') }, /missing "id="if-member""/],
+    ['NC-211: the deletion page stops saying members keep their accounts', { [`${PUB}/delete-account.html`]: (s) => s.replace('Your members keep their own accounts.', 'Your members are deleted too.') }, /missing "Your members keep their own accounts"/],
+    ['NC-211: the privacy policy merges personal and family deletion', { [`${PUB}/privacy.html`]: (s) => s.replace('(personal account deletion)', '') }, /privacy\.html: missing "personal account deletion"/],
     ['an unknown placeholder', { [`${PUB}/privacy.html`]: (s) => s.replace('</body>', '{{PHONE}}</body>') }, /unknown placeholder \{\{PHONE\}\}/],
     ['dotfiles dropped by hosting.ignore', { 'backend/firebase.json': json((fb) => { fb.hosting.ignore.push('**/.*'); return fb; }) }, /must not drop dotfiles/],
     ['an unexpected file is published', { [`${PUB}/debug.txt`]: () => 'x' }, /unexpected file in hosting\/public: debug\.txt/],

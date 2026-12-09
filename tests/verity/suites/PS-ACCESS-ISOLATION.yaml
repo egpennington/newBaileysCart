@@ -36,3 +36,6 @@ proofpoints_in_bc_play_ready_r1b:
 scope_note_bc_play_ready_r2: "BC-PLAY-READY-01 R2 (PL-authorized 2026-12-04): leave family, remove member, delete account, the content purge and account-cleanup workers, and the device-side purge on the local Emulator Suite. Local evidence; FORGE and GAI D4 pending."
 proofpoints_in_bc_play_ready_r2:
   - PL-PP-WP03-55 (partial)
+scope_note_bc_r4b_f1: "BC-R4b F-1 (PL authorization 2026-12-09; register v1.27): personal account deletion is self-only and open to every signed-in user; family deletion is owner-only (through the owner's own account.delete); members keep their accounts and trial records. No handler change; emulator, wire and FORGE evidence."
+proofpoints_in_bc_r4b_f1:
+  - PL-PP-WP03-70 (partial)

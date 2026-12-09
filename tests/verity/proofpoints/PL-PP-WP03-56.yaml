@@ -1,4 +1,5 @@
 # New in BC-PLAY-READY-01 R2 (PL authorization 2026-12-04; decisions R-1..R-4).
+# BC-R4b F-1 (register v1.27): the personal-versus-family deletion rules on this path are pinned by PL-PP-WP03-70; this ProofPoint is unchanged.
 id: PL-PP-WP03-56
 name: "R2 account deletion and content purge: recent sign-in required; server-side revocation (memberships, owner close and waive into DELETION_PENDING, durable record) commits before any cleanup; cleanup is idempotent and finished by the worker without the user signing in, through failures before and after Auth deletion; shared items stay with attribution removed; the purge leaves only a minimal redacted lifecycle record and refuses any family not DELETION_PENDING; retries are bounded and overdue work is reported"
 feature: "backend/functions/src/commands/accountDelete.ts; persistence/accountDeletion.ts; workers/deletionWorkers.ts; persistence/lifecycleStore.ts (writeReleaseMilestone enqueues the purge); deleted-account guard in families.create, invites.accept, account.setProfile, invites.preview; backend/firestore.indexes.json"

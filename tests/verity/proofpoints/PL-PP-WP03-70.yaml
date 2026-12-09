@@ -1,0 +1,34 @@
+# New in BC-R4b F-1 (PL authorization 2026-12-09; register v1.27, BC-R4b-F1-RULES and BC-R4b-F1-MATRIX).
+id: PL-PP-WP03-70
+name: "F-1 personal versus family deletion (server): account.delete deletes only the caller's own account and is open to every signed-in user, partly registered included; only the owner's own deletion closes and deletes a family; a member's deletion leaves the family, its shared data and every other account unchanged; members keep their accounts, profiles and trial records when the owner deletes; former members can create (trial rules unchanged) or join another family; no ownership transfer or subscription inheritance"
+feature: "backend/functions/src/commands/accountDelete.ts and contract/validate.ts (parseAccountDeleteRequest), unchanged in F-1; owner checks in commands/lifecycleCommon.ts, familiesPrepareLifecycleConfirmation.ts and membersRemove.ts, unchanged; tests: test/unit/f1Contract.test.ts, test/emulator/f1AccountDeletion.test.ts, test/e2e/f1Deletion.test.ts"
+suite: PS-ACCESS-ISOLATION
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "BC-R4b F-1 (local Emulator Suite and FORGE; nothing deployed)"
+slice_coverage: "PARTIAL. Handlers against the Firestore and Auth emulators and the callable wire against the Functions emulator. Hosted behaviour (direct client deletion refused, the two-phone journey) stays in PL-PP-WP03-66, NOT_RUN."
+preconditions:
+  - "R4b tree with F-1; no backend handler change in F-1"
+steps:
+  - "Unit: f1Contract.test.ts (account.delete refuses uid, targetUid, userId, ownerUid, memberUid, memberRef, email, familyId, familyEpoch, payload)"
+  - "Emulator: f1AccountDeletion.test.ts (rule 6 partly registered accounts; rule 5 member deletion; rules 2-3 owner deletion; rule 4 former members; rule 1 member refusals)"
+  - "Wire: e2e/f1Deletion.test.ts (just-registered account deletes itself; a member's targeted account.delete is invalid-argument UNKNOWN_FIELD)"
+  - "Existing owner-only detectors: familiesLifecycle.test.ts, lifecycleCallables.test.ts, prepareCallable.test.ts, r2FamilyAccount.test.ts (NC-152)"
+  - "Negative controls NC-202 to NC-208"
+expected:
+  - "Unverified/unnamed/no-family, named-unverified and verified-no-family accounts: COMPLETED, Auth user gone, no references, record without uid; a stale sign-in is still refused"
+  - "Member deletion: both families' documents unchanged and ACTIVE, other member rows unchanged, no list item removed, the deleter's attribution only removed; every other account (Auth, profile, trial record, edges) byte-for-byte unchanged"
+  - "Owner deletion: family DELETION_PENDING then purged; every member's Auth user, profile and trial record unchanged; no ownedFamilyId passed to a member; the members' other families unchanged"
+  - "Former members: a fresh 21-day trial only without a trial record; a used trial gives a reservation; joining another family works"
+  - "A member's close, remove and targeted delete are refused (OWNER_REQUIRED / VALIDATION_FAILED) and nothing changes"
+  - "Each NC-202 to NC-208 defect is caught by its detector"
+evidence:
+  - "C:/dev/bc-r4b-evidence/f1/ (backend unit, emulator and wire logs; NC results)"
+depths:
+  D1: "local PASS: f1Contract.test.ts 11/11 (in backend unit 423/423)"
+  D2: "local PASS: f1AccountDeletion.test.ts 9/9 and e2e/f1Deletion.test.ts 2/2; full backend emulator suite 502/502 (npm run test:emulator). Detector baseline: one unexplained intermittent failure in the rule 6 group in a combined run under load (summary only kept); the group passed alone 5/5, the combined rerun 63/63 and the full suite. NC-202 to NC-208 CAUGHT, all restored by SHA-256"
+  D3: "PENDING: FORGE on the F-1 candidate (earlier FORGE runs do not verify it)"
+  D4: "NOT_RUN (GAI)"
+status: "PARTIAL: local D1 and D2 PASS; NC-202 to NC-208 CAUGHT; FORGE D3 and GAI D4 pending; hosted proof in PL-PP-WP03-66 (NOT_RUN)"
