@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { assetLinksFor, validateAssetLinks } from '../../make-assetlinks.mjs';
+import { assetLinksFor, validateAssetLinks, validateFingerprints } from '../../make-assetlinks.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const posix = (p) => p.replace(/\\/g, '/');
@@ -120,27 +120,18 @@ const csp = (fb, value) => {
 };
 
 describe('Hosting site (PL-PP-WP03-65; NC-173, NC-174, NC-175 detectors)', () => {
-  test('the real site passes in template mode and is not yet deploy-ready', () => {
+  test('the real site passes in template mode and is deploy-ready except for the PL-approval placeholders', () => {
     const ok = hosting(root);
     assert.equal(ok.status, 0, ok.stdout);
     const dep = hosting(root, '--deploy');
     assert.equal(dep.status, 1);
-    assert.match(dep.stdout, /placeholder \{\{CONTACT_EMAIL\}\} is still present/);
-    assert.match(dep.stdout, /hostingDomain is not set/);
-    assert.match(dep.stdout, /missing \.well-known\/assetlinks\.json/);
+    const fails = dep.stdout.split('\n').filter((l) => l.startsWith('FAIL'));
+    assert.deepEqual(fails, ['FAIL: deploy: placeholder {{CONTACT_EMAIL}} is still present (PL must approve the value)', 'FAIL: deploy: placeholder {{EFFECTIVE_DATE}} is still present (PL must approve the value)'], dep.stdout);
   });
 
-  test('deploy-ready once the PL values, the domain and the app-signing fingerprint exist', () => {
+  test('deploy-ready once the PL values are filled in (domain baileyscart.com and the three-certificate assetlinks.json are already in place)', () => {
     const fill = (s) => s.replaceAll('{{CONTACT_EMAIL}}', 'support@example.test').replaceAll('{{EFFECTIVE_DATE}}', '1 January 2027');
-    const dir = siteCopy({
-      [`${PUB}/privacy.html`]: fill,
-      [`${PUB}/delete-account.html`]: fill,
-      'config/hosted-firebase.json': json((c) => ({ ...c, hostingDomain: 'penningtonlabs-baileyscart.web.app' })),
-      'config/signing-fingerprints.json': json((c) => ({ ...c, appSigningKeySha256: FAKE_FP })),
-    });
-    const fp = JSON.parse(fs.readFileSync(path.join(dir, 'config/signing-fingerprints.json'), 'utf8'));
-    fs.mkdirSync(path.join(dir, PUB, '.well-known'), { recursive: true });
-    fs.writeFileSync(path.join(dir, PUB, '.well-known/assetlinks.json'), JSON.stringify(assetLinksFor(fp)));
+    const dir = siteCopy({ [`${PUB}/privacy.html`]: fill, [`${PUB}/delete-account.html`]: fill });
     const r = hosting(dir, '--deploy');
     assert.equal(r.status, 0, r.stdout);
     assert.match(r.stdout, /deploy-ready/);
@@ -171,43 +162,68 @@ describe('Hosting site (PL-PP-WP03-65; NC-173, NC-174, NC-175 detectors)', () =>
   }
 });
 
-describe('App Links: the Play app-signing fingerprint, never the upload key (PL requirement 1; NC-173 detector)', () => {
-  const fp = { uploadKeySha256: UPLOAD_FP, appSigningKeySha256: FAKE_FP };
+describe('App Links: exactly the three Play app-signing certificates, never the upload key (PL requirement 1, BC-R4b-HYBRID-SIGNING; NC-173 detector)', () => {
+  const real = JSON.parse(fs.readFileSync(path.join(root, 'config/signing-fingerprints.json'), 'utf8'));
+  const clone = (o) => JSON.parse(JSON.stringify(o));
 
-  test('the generated file names exactly the app-signing fingerprint and validates', () => {
-    const doc = assetLinksFor(fp);
-    assert.deepEqual(doc[0].target.sha256_cert_fingerprints, [FAKE_FP]);
-    assert.deepEqual(validateAssetLinks(doc, fp), []);
+  test('the recorded certificates are valid: three roles, distinct, none the upload key', () => {
+    assert.deepEqual(validateFingerprints(real), []);
+    assert.deepEqual(real.playAppSigning.map((c) => c.role), ['current-classical', 'post-quantum', 'legacy-deployment']);
+    assert.deepEqual(real.playAppSigning.map((c) => c.algorithm), ['RSA-4096', 'ML-DSA-65', 'RSA-4096']);
   });
 
-  test('NC-173: a file with only the upload-key fingerprint fails', () => {
-    const doc = assetLinksFor({ appSigningKeySha256: UPLOAD_FP });
-    const problems = validateAssetLinks(doc, fp);
-    assert.ok(problems.some((p) => /exactly \[the Play app-signing fingerprint\]/.test(p)), problems.join('; '));
-    assert.ok(problems.some((p) => /upload-key fingerprint must not be listed/.test(p)), problems.join('; '));
+  test('the committed assetlinks.json names exactly the three SHA-256 fingerprints and validates', () => {
+    const doc = JSON.parse(fs.readFileSync(path.join(root, PUB, '.well-known/assetlinks.json'), 'utf8'));
+    assert.deepEqual(doc, assetLinksFor(real));
+    assert.deepEqual(validateAssetLinks(doc, real), []);
   });
 
-  test('both fingerprints, a wrong package, or a recorded app-signing value equal to the upload key all fail', () => {
-    const both = assetLinksFor(fp);
-    both[0].target.sha256_cert_fingerprints.push(UPLOAD_FP);
-    assert.notDeepEqual(validateAssetLinks(both, fp), []);
-    const pkg = assetLinksFor(fp);
-    pkg[0].target.package_name = 'com.penningtonlabs.baileyscart.debug';
-    assert.ok(validateAssetLinks(pkg, fp).some((p) => /package_name/.test(p)));
-    assert.ok(validateAssetLinks(assetLinksFor(fp), { uploadKeySha256: UPLOAD_FP, appSigningKeySha256: UPLOAD_FP }).some((p) => /equals the upload-key/.test(p)));
+  test('NC-173: only the upload-key fingerprint, or the upload key added, fails', () => {
+    const only = assetLinksFor(real); only[0].target.sha256_cert_fingerprints = [UPLOAD_FP];
+    const p1 = validateAssetLinks(only, real);
+    assert.ok(p1.some((p) => /exactly the three Play app-signing/.test(p)) && p1.some((p) => /upload-key fingerprint must not be listed/.test(p)), p1.join('; '));
+    const added = assetLinksFor(real); added[0].target.sha256_cert_fingerprints.push(UPLOAD_FP);
+    assert.ok(validateAssetLinks(added, real).some((p) => /upload-key fingerprint must not be listed/.test(p)));
   });
 
-  test('the generator refuses while no app-signing fingerprint is recorded (R4a state)', () => {
-    const r = run(process.execPath, [path.join(root, 'scripts/make-assetlinks.mjs'), siteCopy()], root);
+  test('a missing certificate (the post-quantum one), a duplicate, a wrong package or a wrong relation fails', () => {
+    const missing = assetLinksFor(real); missing[0].target.sha256_cert_fingerprints.splice(1, 1);
+    assert.ok(validateAssetLinks(missing, real).some((p) => /exactly the three/.test(p)));
+    const dup = assetLinksFor(real); dup[0].target.sha256_cert_fingerprints[2] = dup[0].target.sha256_cert_fingerprints[0];
+    assert.ok(validateAssetLinks(dup, real).some((p) => /exactly the three/.test(p)));
+    const pkg = assetLinksFor(real); pkg[0].target.package_name = 'com.penningtonlabs.baileyscart.debug';
+    assert.ok(validateAssetLinks(pkg, real).some((p) => /package_name/.test(p)));
+    const rel = assetLinksFor(real); rel[0].relation = ['delegate_permission/common.get_login_creds'];
+    assert.ok(validateAssetLinks(rel, real).some((p) => /relation/.test(p)));
+  });
+
+  test('a bad certificate record is refused: the upload key as an app-signing cert, a missing role, a malformed hash, an extra key', () => {
+    const up = clone(real); up.playAppSigning[0].sha256 = UPLOAD_FP;
+    assert.ok(validateFingerprints(up).some((p) => /equals the upload-key/.test(p)));
+    const two = clone(real); two.playAppSigning.pop();
+    assert.ok(validateFingerprints(two).some((p) => /roles must be exactly/.test(p)));
+    const bad = clone(real); bad.playAppSigning[1].sha1 = 'E4:AA';
+    assert.ok(validateFingerprints(bad).some((p) => /sha1 is not a SHA-1/.test(p)));
+    const extra = clone(real); extra.playAppSigning[2].note = 'x';
+    assert.ok(validateFingerprints(extra).some((p) => /unexpected keys/.test(p)));
+    const v1 = clone(real); v1.schema = 1;
+    assert.ok(validateFingerprints(v1).some((p) => /schema 2/.test(p)));
+  });
+
+  test('the generator refuses an invalid certificate record and writes nothing', () => {
+    const dir = siteCopy({ 'config/signing-fingerprints.json': json((c) => { c.playAppSigning.pop(); return c; }) });
+    const before = fs.readFileSync(path.join(dir, PUB, '.well-known/assetlinks.json'), 'utf8');
+    const r = run(process.execPath, [path.join(root, 'scripts/make-assetlinks.mjs'), dir], root);
     assert.equal(r.status, 1);
-    assert.match(r.stdout, /REFUSED: config\/signing-fingerprints\.json has no app-signing fingerprint yet/);
+    assert.match(r.stdout, /REFUSED: playAppSigning roles must be exactly/);
+    assert.equal(fs.readFileSync(path.join(dir, PUB, '.well-known/assetlinks.json'), 'utf8'), before);
   });
 
-  test('a committed assetlinks.json is checked even in template mode', () => {
-    const dir = siteCopy({ [`${PUB}/.well-known/assetlinks.json`]: () => JSON.stringify(assetLinksFor({ appSigningKeySha256: UPLOAD_FP })) });
+  test('a committed assetlinks.json is checked in template mode too', () => {
+    const dir = siteCopy({ [`${PUB}/.well-known/assetlinks.json`]: (s) => s.replace('"F5:AF', '"00:AF') });
     const r = hosting(dir);
     assert.equal(r.status, 1);
-    assert.match(r.stdout, /assetlinks: /);
+    assert.match(r.stdout, /assetlinks: sha256_cert_fingerprints must be exactly the three/);
   });
 });
 

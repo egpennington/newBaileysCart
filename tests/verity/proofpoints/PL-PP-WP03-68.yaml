@@ -15,16 +15,17 @@ steps:
   - "node --test scripts/forge/tests/r4b-branding.test.mjs (Android icon resources, safe zone, master hash, Play icon, web branding with NC-176 to NC-183 detectors)"
   - "node scripts/check-hosting.mjs"
   - "Negative controls NC-176 to NC-186 on the real files"
-  - "PL visual approval of the preview sheets (light and dark)"
+  - "PL visual approval of the preview sheets (light and dark): GIVEN 2026-12-09 for candidate-v2"
 expected:
   - "Foreground and monochrome layers at 108/162/216/324/432 px, RGBA, ink radius at most 33 dp"
   - "Brand files present at their exact sizes; manifest name \"Bailey's Cart\", display browser, theme #218B13; every page links the icons, manifest and theme colour; the only image is the same-origin logo"
   - "Every negative control fails its detector"
 evidence:
-  - "C:/dev/bc-r4b-evidence/branding (generator, candidate-v2 assets and previews; superseded first set kept with its reason)"
+  - "C:/dev/bc-r4b-evidence/branding (generator, candidate-v2 assets and previews approved by the PL; the superseded first set, foreground at 66% and not safe-zone compliant, is kept with its reason)"
+  - "C:/dev/bc-r4b-evidence/nc (NC-176 to NC-186, all CAUGHT on attempt 1)"
 depths:
   D1: "n/a"
   D2: "local PASS: branding tests 21/21; check-hosting PASS; Android build, lint (warnings as errors) and unit tests PASS (154/54/48); release isolation and bundle check PASS; NC-176 to NC-186 CAUGHT on attempt 1"
   D3: "n/a"
   D4: "NOT_RUN (GAI)"
-status: "PARTIAL: local D2 PASS; FORGE and GAI D4 pending; PL final visual approval of the monochrome and Play previews pending"
+status: "PARTIAL: local D2 PASS; PL final visual approval GIVEN 2026-12-09 (candidate-v2: adaptive at 50%, themed monochrome, Play icon, web icons, option B favicons, #218B13; CipherMuse visual review PASS); FORGE, GAI D4 and physical-device verification pending"

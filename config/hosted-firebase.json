@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "decision": "BC-PLAY-READY-01 R4a, PL decisions P1, P2, P6, P7 (2026-12-07). Public client identifiers only; never secrets.",
+  "decision": "BC-PLAY-READY-01 R4a, PL decisions P1, P2, P6, P7 (2026-12-07). Public client identifiers only; never secrets. P7 decided 2026-12-08: baileyscart.com.",
   "projectId": "penningtonlabs-baileyscart",
   "region": "us-central1",
   "androidPackage": "com.penningtonlabs.baileyscart",
   "androidAppId": null,
   "apiKey": null,
   "apiKeyFile": "android/app/src/release/kotlin/com/penningtonlabs/baileyscart/family/HostedEnvironment.kt",
-  "hostingDomain": null
+  "hostingDomain": "baileyscart.com"
 }

@@ -1,0 +1,16 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.penningtonlabs.baileyscart",
+      "sha256_cert_fingerprints": [
+        "F5:AF:9B:F7:D3:B7:91:3E:D0:3D:6A:A2:D3:C6:5E:47:31:31:D8:19:21:31:3D:DF:51:30:C9:8E:DE:32:59:06",
+        "9C:BF:DE:F1:45:92:A2:F1:E4:5F:40:91:F4:50:7F:5E:D4:E2:BC:1D:99:E1:40:C8:CC:77:37:C2:D9:0D:1C:B6",
+        "63:FD:CD:65:8C:7B:DB:BF:0B:DF:2A:80:80:87:B1:30:78:30:57:71:1C:4A:68:55:7F:6D:6A:02:B0:E9:E5:3D"
+      ]
+    }
+  }
+]

@@ -28,7 +28,7 @@ Three certificates exist. Only their public fingerprints are ever recorded (`con
 - **API key restriction:** Android apps `com.penningtonlabs.baileyscart` + the app-signing **SHA-1** fingerprint (Google Cloud accepts only SHA-1 here). The upload fingerprint is not added: under the strict App Check policy (P5), an upload-signed sideloaded build cannot obtain App Check tokens anyway, so allowing it on the key would widen the key without enabling anything.
 - **App Check:** register the app-signing **SHA-256** fingerprint on the Firebase Android app. Play Integrity's app recognition is tied to Play distribution, not to a fingerprint we choose.
 - **App Links:** `scripts/make-assetlinks.mjs` writes exactly the app-signing **SHA-256** fingerprint and refuses the upload key (NC-173).
-- Record both app-signing fingerprints in `config/signing-fingerprints.json` (`appSigningKeySha256`, `appSigningKeySha1`) in R4b. They are public.
+- The three Play app-signing certificates (role, file, algorithm, SHA-256, SHA-1) are recorded in `config/signing-fingerprints.json` (schema 2, R4b). They are public. `scripts/make-assetlinks.mjs` writes `assetlinks.json` from them and refuses an incomplete or wrong set.
 
 ### 2a. Quantum-ready hybrid app signing (Play Console, discovered 2026-12-08)
 
