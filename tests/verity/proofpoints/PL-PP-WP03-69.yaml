@@ -15,8 +15,8 @@ steps:
   - "node --test scripts/forge/tests/r4b-hosted-config.test.mjs"
   - "bash scripts/check-no-real-firebase.sh"
   - "Release unit tests (HostedEnvironmentTest) and release isolation with the link-host rule"
-  - "FORGE secret scan (gitleaks 8.30.1, history and working tree)"
-  - "Negative controls NC-190 to NC-195"
+  - "FORGE secret scan (gitleaks 8.30.1, history and working tree), preceded by scripts/check-gitleaks-allowlist.sh: the real binary against 11 generated cases"
+  - "Negative controls NC-190 to NC-195 (configuration) and NC-196 to NC-201 (secret-scan allowlist)"
 expected:
   - "Every check passes; release isolation shows exactly one link host, baileyscart.com, with autoVerify"
   - "Each negative control fails its detector"
@@ -27,4 +27,4 @@ depths:
   D2: "local PASS: r4b-hosted-config 5/5; Firebase guard PASS (approved key in HostedEnvironment.kt only); release unit tests 55/55; release isolation PASS on the release and universal APKs (https link hosts: baileyscart.com; Firebase Auth genericidp/recaptcha custom schemes recorded); debug positive control FAILs; bundle check PASS; NC-190 to NC-195 CAUGHT on attempt 1. A first version of the link-host rule counted all hosts and wrongly failed on Firebase Auth's custom schemes; its outputs are kept as superseded"
   D3: "NOT_RUN (FORGE)"
   D4: "NOT_RUN (GAI)"
-status: "PARTIAL: local D2 PASS; FORGE (including gitleaks on Linux) and GAI D4 pending"
+status: "PARTIAL: local D2 PASS. PR #51 FORGE run 48392368776 FAILED the secret scan: the allowlist covered gcp-api-key only and the approved key was then reported by generic-api-key (root cause reproduced locally with gitleaks 8.30.1; job log not accessible; confirmation pending the corrected Linux FORGE run). Fixed by adding generic-api-key to the same exact-key, two-file allowlist (PL authorization 2026-12-09); behaviour check 11/11 and history/working-tree scans clean locally; NC-196 to NC-201 CAUGHT. FORGE re-run and GAI D4 pending"

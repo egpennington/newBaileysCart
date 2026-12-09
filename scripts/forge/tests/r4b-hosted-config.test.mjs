@@ -49,11 +49,12 @@ describe('release hosted configuration (PL-PP-WP03-69)', () => {
     assert.equal((m.match(/<intent-filter/g) ?? []).length, 1);
   });
 
-  test('.gitleaks.toml has exactly one allowlist: this key, the gcp-api-key rule, the two files', () => {
+  test('.gitleaks.toml has exactly one allowlist: this key, exactly the two rules that detect it, the two files', () => {
     const t = read('.gitleaks.toml').replace(/^\s*#.*$/gm, '');
     assert.match(t, /\[extend\]\s*useDefault = true/);
     assert.equal((t.match(/\[\[allowlists?\]\]|\[allowlist\]/g) ?? []).length, 1, 'one allowlist only');
-    assert.match(t, /targetRules = \["gcp-api-key"\]/);
+    assert.match(t, /targetRules = \["gcp-api-key", "generic-api-key"\]/, 'exactly these two rules');
+    assert.equal((t.match(/targetRules/g) ?? []).length, 1);
     assert.match(t, /condition = "AND"/);
     assert.match(t, /regexTarget = "secret"/);
     const regexes = [...(/regexes = \[([^\]]*)\]/.exec(t)?.[1] ?? '').matchAll(/'''([^']*)'''/g)].map((x) => x[1]);

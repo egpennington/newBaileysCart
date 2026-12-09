@@ -5,11 +5,17 @@
 # Firebase Android API key of the approved project penningtonlabs-baileyscart. It is a public client
 # identifier, not a secret: Google Cloud restricts it to com.penningtonlabs.baileyscart with the three
 # Play app-signing SHA-1 fingerprints and to four APIs, and every callable requires App Check. The
-# exception matches ONLY this exact key value, ONLY for the gcp-api-key rule, and ONLY in the two files
+# exception matches ONLY this exact key value, ONLY for the two default rules that detect it
+# (gcp-api-key, and generic-api-key because of the `apiKey = "..."` assignment), and ONLY in the two files
 # that must hold it (pinned by scripts/forge/tests/r4b-hosted-config.test.mjs and by
 # scripts/check-no-real-firebase.sh). Any other key, file or rule still fails. The hyphens in the
 # pattern are escaped so this file does not itself contain a literal copy of the key (the key may
 # appear only in the two files above).
+#
+# R4b fix (PL authorization 2026-12-09): PR #51 FORGE run 48392368776 failed because the allowlist
+# covered gcp-api-key only and the same value was then reported by generic-api-key (root cause
+# reproduced locally with gitleaks 8.30.1; the job log was not accessible). Behaviour is verified on
+# every FORGE run by scripts/check-gitleaks-allowlist.sh with the pinned gitleaks binary.
 title = "newBaileysCart gitleaks config"
 
 [extend]
@@ -17,7 +23,7 @@ useDefault = true
 
 [[allowlists]]
 description = "R4b: the restricted Firebase Android API key of penningtonlabs-baileyscart, in its two approved files only"
-targetRules = ["gcp-api-key"]
+targetRules = ["gcp-api-key", "generic-api-key"]
 condition = "AND"
 regexTarget = "secret"
 regexes = ['''^AIzaSyCXmW\-CiF\-x8jbT3c4hzLy\-4\-mkRFVP_MU$''']
