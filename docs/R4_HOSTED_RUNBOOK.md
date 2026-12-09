@@ -30,6 +30,28 @@ Three certificates exist. Only their public fingerprints are ever recorded (`con
 - **App Links:** `scripts/make-assetlinks.mjs` writes exactly the app-signing **SHA-256** fingerprint and refuses the upload key (NC-173).
 - Record both app-signing fingerprints in `config/signing-fingerprints.json` (`appSigningKeySha256`, `appSigningKeySha1`) in R4b. They are public.
 
+### 2a. Quantum-ready hybrid app signing (Play Console, discovered 2026-12-08)
+
+Play Console now shows Bailey's Cart on **quantum-ready (hybrid) app signing** (App integrity > Protected with Play > Play Store protection > Manage Play app signing). New apps are enrolled automatically. **Google holds three app-signing keys, and which one a device sees depends on its Android version:**
+
+| Key (as labelled in Play Console) | Algorithm | Devices that verify with it |
+|---|---|---|
+| Current classical signing key | RSA 4096 | Android 17+ (hybrid, APK Signature Scheme v3.2, together with the PQC key); Android 13–16 enforce the "latest classical key" (v3.1) |
+| Post-quantum cryptography key | ML-DSA-65 | Android 17+ (v3.2) |
+| Previous app-signing key | RSA 4096 | older devices and legacy features. Google's page notes that older versions recognize "the legacy key" for some features. |
+
+Google's instruction: "copy the fingerprints for three keys and register each of them with your API providers", and update `assetlinks.json` "with these fingerprints". Bailey's Cart supports Android 8.0+ (minSdk 26), so one release is verified with different keys on different phones. **Every consumer therefore gets the full set of three Play app-signing fingerprints. The upload certificate (`D8:8E…85:94`) is never registered anywhere.** Registering all three doesn't weaken security: they are all Google-held keys for this app; nothing else is added.
+
+| Consumer | What to register |
+|---|---|
+| Firebase Android app (App Check, Play Integrity) | the **SHA-256** of all three |
+| Google Cloud API key, Android restriction | the package name + **SHA-1** of each of the three (three entries) |
+| `assetlinks.json` (App Links) | the **SHA-256** of all three, exactly that set (`make-assetlinks.mjs` is extended in R4b to an exact-set check that still refuses the upload key) |
+| `config/signing-fingerprints.json` | each key's role, algorithm, SHA-256 and SHA-1 |
+| PL-PP-WP03-61 | the Play-delivered APK's signers (`apksigner verify --print-certs`; v3.2 needs a current apksigner) must all be in the registered set, and none may be the upload key |
+
+Release isolation is unaffected: it checks our unsigned build, not Play's signatures. APK Signature Scheme v4 is not used by hybrid-signed apps (Google: hybrid "is not compatible with v4 signing"); the project does not rely on v4. **No signing-key change is authorized:** don't use "Change key" or "Upgrade key".
+
 ## 3. Cost controls (P3)
 
 The PL approved a **$10/month budget with alerts at 50%, 90% and 100%**. Blaze was activated on 2026-12-08 (register v1.26, BC-R4b-GATE-C).
