@@ -1,0 +1,30 @@
+# New in BC-PLAY-READY-01 R4b (PL branding approvals 2026-12-08 and 2026-12-09; register BC-R4b-BRAND).
+id: PL-PP-WP03-68
+name: "Bailey's Cart branding: the adaptive launcher icon (white background, frameless artwork inside the 66 dp safe zone, monochrome layer) replaces the placeholder; the approved web icons, manifest and theme are served under a CSP widened only by manifest-src 'self'; the Play icon is 512 x 512 and opaque; the master artwork is unchanged"
+feature: "android/app/src/main/res/mipmap-*; AndroidManifest.xml icon/roundIcon; backend/hosting/public brand files, site.webmanifest, page head links and logo; backend/firebase.json CSP and manifest content type; scripts/check-hosting.mjs; docs/branding"
+suite: PS-BUILD-SUPPLY-CHAIN
+risk: medium
+owner: CODI
+independent_reviewer: GAI
+level: build
+slice: "BC-PLAY-READY-01 R4b (assets and references only; no UI redesign)"
+slice_coverage: "PARTIAL. Verified on the committed files and local builds; launcher appearance on physical phones and the Play listing are checked by the PL."
+preconditions:
+  - "R4b tree; Android build with lint (warnings are errors)"
+steps:
+  - "node --test scripts/forge/tests/r4b-branding.test.mjs (Android icon resources, safe zone, master hash, Play icon, web branding with NC-176 to NC-183 detectors)"
+  - "node scripts/check-hosting.mjs"
+  - "Negative controls NC-176 to NC-186 on the real files"
+  - "PL visual approval of the preview sheets (light and dark)"
+expected:
+  - "Foreground and monochrome layers at 108/162/216/324/432 px, RGBA, ink radius at most 33 dp"
+  - "Brand files present at their exact sizes; manifest name \"Bailey's Cart\", display browser, theme #218B13; every page links the icons, manifest and theme colour; the only image is the same-origin logo"
+  - "Every negative control fails its detector"
+evidence:
+  - "C:/dev/bc-r4b-evidence/branding (generator, candidate-v2 assets and previews; superseded first set kept with its reason)"
+depths:
+  D1: "n/a"
+  D2: "local PASS: branding tests 21/21; check-hosting PASS; Android build, lint (warnings as errors) and unit tests PASS (154/54/48); release isolation and bundle check PASS; NC-176 to NC-186 CAUGHT on attempt 1"
+  D3: "n/a"
+  D4: "NOT_RUN (GAI)"
+status: "PARTIAL: local D2 PASS; FORGE and GAI D4 pending; PL final visual approval of the monochrome and Play previews pending"

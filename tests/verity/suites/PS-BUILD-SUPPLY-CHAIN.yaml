@@ -30,3 +30,6 @@ proofpoints_in_bc_play_ready_r4a:
   - PL-PP-WP03-62 (partial)
   - PL-PP-WP03-63 (planned)
   - PL-PP-WP03-65 (partial)
+scope_note_bc_play_ready_r4b: "BC-PLAY-READY-01 R4b (PL-authorized 2026-12-08/09): Bailey's Cart branding assets and their checks; hosted configuration values follow. Local evidence; FORGE and GAI D4 pending."
+proofpoints_in_bc_play_ready_r4b:
+  - PL-PP-WP03-68 (partial)
