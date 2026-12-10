@@ -1,4 +1,5 @@
 # New in BC-PLAY-READY-01 R4a (PL authorization 2026-12-07). Prepared only: the R4 real-phone acceptance.
+# BC-R4b D4 disposition (register v1.28; GAI addendum CM-03): live cloud-side rejection of direct client Firebase Auth deletion is an explicit R4c acceptance requirement here; only the source guard (CI) and the PL-reported console setting are verified so far.
 # BC-R4b F-1 (register v1.27): adds a partly registered deletion on a phone (PL-PP-WP03-71) to the hosted acceptance.
 id: PL-PP-WP03-66
 name: "Mom and Joe share Milk on two physical phones through hosted Firebase: Play-installed versionCode 2, sign-up with email verification, family, invite by link and code, preview and join, Milk both ways, restart, offline edits, revocation wipe, third-household isolation, leave, remove and account deletion, App Check enforced for callables and Firestore"

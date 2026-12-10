@@ -29,6 +29,6 @@ evidence:
 depths:
   D1: "local PASS: f1Contract.test.ts 11/11 (in backend unit 423/423)"
   D2: "local PASS: f1AccountDeletion.test.ts 9/9 and e2e/f1Deletion.test.ts 2/2; full backend emulator suite 502/502 (npm run test:emulator). Detector baseline: one unexplained intermittent failure in the rule 6 group in a combined run under load (summary only kept); the group passed alone 5/5, the combined rerun 63/63 and the full suite. NC-202 to NC-208 CAUGHT, all restored by SHA-256"
-  D3: "PENDING: FORGE on the F-1 candidate (earlier FORGE runs do not verify it)"
-  D4: "NOT_RUN (GAI)"
-status: "PARTIAL: local D1 and D2 PASS; NC-202 to NC-208 CAUGHT; FORGE D3 and GAI D4 pending; hosted proof in PL-PP-WP03-66 (NOT_RUN)"
+  D3: "PASS: PR #51 FORGE run 48435576228 on a0c9093 (the R4b + F-1 candidate), SUCCESS 12/12, 2026-12-09 23:59:20 to 2026-12-10 00:32:25 UTC, 8 artifacts [CI] (backend unit and emulator jobs ran f1Contract, f1AccountDeletion and e2e/f1Deletion). Post-merge FORGE run 48443923556 on develop@649c7c8 (merge of a0c9093; identical tree): SUCCESS 12/12"
+  D4: "PASS / GO: GAI D4 report for PR #51 (candidate a0c9093) and the GAI addendum reconciling CipherMuse CM-01 to CM-03, both PL-relayed 2026-12-09; preserved in C:/dev/bc-r4b-evidence/gai-review/ (report section 2.1; addendum CM-01: NC-202 to NC-208 within 38 executions of record across NC-176 to NC-211, all CAUGHT and restored; CM-03: the single local rule 6 failure is UNEXPLAINED and NON-REPRODUCED)"
+status: "PARTIAL: local D1/D2, FORGE D3 and GAI D4 PASS; NC-202 to NC-208 CAUGHT. One unexplained, non-reproduced local test failure is on record (register BC-R4b-F1-INTERMITTENT). Hosted proof NOT_RUN: live rejection of direct client Auth deletion and account.delete on the hosted project are R4c acceptance requirements (PL-PP-WP03-66)"
