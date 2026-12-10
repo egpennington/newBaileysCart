@@ -491,6 +491,11 @@ jobs:
           curl -sSfL -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
           tar -xzf gitleaks.tar.gz gitleaks
+      # R4b (PL-PP-WP03-69): the one allowlist entry must behave exactly as approved, tested with
+      # this pinned binary: the approved key allowed only in its two files; another path, another
+      # key, a near match or another secret still reported. Runs before the scans.
+      - name: Secret-scan allowlist behaviour (PL-PP-WP03-69)
+        run: GITLEAKS=./gitleaks bash scripts/check-gitleaks-allowlist.sh
       - name: Scan full git history
         run: ./gitleaks git --config .gitleaks.toml --redact --verbose .
       - name: Scan working tree

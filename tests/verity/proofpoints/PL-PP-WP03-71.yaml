@@ -1,0 +1,31 @@
+# New in BC-R4b F-1 (PL authorization 2026-12-09; register v1.27, BC-R4b-F1-AUTH).
+id: PL-PP-WP03-71
+name: "F-1 personal account deletion in the app and on the public pages: Delete account on the name, verification and no-family screens and in Settings; the confirmation explains owner, member, no-family or unconfirmed consequences from a fresh account.getSession and can't be confirmed while checking; password reauthentication and the account.delete path are unchanged; no direct client Firebase Auth deletion in the app; the deletion page and privacy policy separate personal account deletion from owner-authorized family deletion"
+feature: "android/app/src/main/kotlin/com/penningtonlabs/baileyscart/family (DeleteConsequence.kt, FamilyViewModel.kt requestDeleteAccount/confirmDeleteAccount, FamilyScreens.kt DeleteAccountEntry and DeleteAccountDialog); scripts/check-no-client-auth-delete.mjs; backend/hosting/public/delete-account.html and privacy.html (drafts; PL publication approval pending); scripts/check-hosting.mjs"
+suite: PS-RETENTION
+risk: high
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "BC-R4b F-1 (debug build on an emulator against the local Emulator Suite; FORGE; nothing deployed)"
+slice_coverage: "PARTIAL. JVM tests, source checks and a UI-to-backend journey on an Android emulator with the Firebase Emulator Suite. Physical phones and the hosted project stay in PL-PP-WP03-66 (NOT_RUN). The pages are drafts: publication needs the PL's approval of the legal text, effective date and contact address, then a separately authorized deployment."
+preconditions:
+  - "R4b tree with F-1; debug APK; local Firebase Emulator Suite"
+steps:
+  - "JVM: DeleteConsequenceTest (debug and release unit tests)"
+  - "node --test scripts/forge/tests/r4b-f1-account-deletion.test.mjs (entry points, fresh-session explanation, reauthentication kept, guard pass and NC-210 cases)"
+  - "node scripts/check-no-client-auth-delete.mjs; node scripts/check-hosting.mjs; r4a-hosted.test.mjs NC-211 cases"
+  - "Emulator journey J7 (f1_journey.py): delete from the name screen (just registered, unverified), from the verification screen (named, unverified) and from the no-family screen (verified), through the real UI and callables; a member's deletion leaves the owner's list"
+  - "Negative controls NC-209, NC-210, NC-211"
+expected:
+  - "Every check passes; each journey account reaches the signed-out screen with 'Your account was deleted.' and has no Auth user, profile or references left"
+  - "The confirmation names the right case, and confirm stays disabled until the session answer arrives"
+  - "Each NC-209 to NC-211 defect is caught"
+evidence:
+  - "C:/dev/bc-r4b-evidence/f1/ (android logs, journey result, NC results)"
+depths:
+  D1: "local PASS: DeleteConsequenceTest 8/8 in debug and release (app unit tests debug 162, release 63, core 48; lint clean); r4b-f1-account-deletion.test.mjs 12/12; FORGE self-tests 231/231 (serial; parallel runs hit the known transient Windows temp-repo git Permission denied, logs kept); check-no-client-auth-delete PASS; check-hosting PASS"
+  D2: "local PASS: emulator journey J7a to J7e 43/43 (run2; run1 stopped on a CODI harness defect, the grouped invite code, kept); release isolation PASS on the release and universal APKs, debug positive control FAILs; bundle check PASS; Firebase guard PASS. NC-209A, NC-209B, NC-209C, NC-210, NC-211 CAUGHT, all restored by SHA-256"
+  D3: "PENDING: FORGE on the F-1 candidate (earlier FORGE runs do not verify it)"
+  D4: "NOT_RUN (GAI)"
+status: "PARTIAL: local D1 and D2 PASS; NC-209 to NC-211 CAUGHT; FORGE D3 and GAI D4 pending; physical phones and hosted proof in PL-PP-WP03-66 (NOT_RUN); page publication awaits PL approval"

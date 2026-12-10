@@ -1,7 +1,29 @@
 {
-  "schema": 1,
-  "decision": "BC-PLAY-READY-01 R4a requirement 1 (2026-12-07). Public certificate fingerprints only (SHA-256 of the DER certificate); never key material.",
+  "schema": 2,
+  "decision": "BC-PLAY-READY-01 R4b, register BC-R4b-HYBRID-SIGNING and BC-R4b-CERTS (2026-12-08). Public certificate fingerprints only (of the DER certificates), independently verified by CipherMuse and CODI; never key material. Play holds three app-signing certificates (quantum-ready hybrid signing); the upload key signs only what is uploaded.",
   "androidPackage": "com.penningtonlabs.baileyscart",
   "uploadKeySha256": "D8:8E:3E:2E:FB:4A:D8:E5:26:78:B8:52:A3:B4:1C:04:E7:08:9B:93:7E:C7:61:1B:52:52:9B:41:83:A3:85:94",
-  "appSigningKeySha256": null
+  "playAppSigning": [
+    {
+      "role": "current-classical",
+      "file": "hybrid_classical_cert.der",
+      "algorithm": "RSA-4096",
+      "sha256": "F5:AF:9B:F7:D3:B7:91:3E:D0:3D:6A:A2:D3:C6:5E:47:31:31:D8:19:21:31:3D:DF:51:30:C9:8E:DE:32:59:06",
+      "sha1": "69:6A:C6:53:3A:33:DA:CC:26:BA:48:50:9B:49:02:0E:0C:F2:B4:D9"
+    },
+    {
+      "role": "post-quantum",
+      "file": "hybrid_pqc_cert.der",
+      "algorithm": "ML-DSA-65",
+      "sha256": "9C:BF:DE:F1:45:92:A2:F1:E4:5F:40:91:F4:50:7F:5E:D4:E2:BC:1D:99:E1:40:C8:CC:77:37:C2:D9:0D:1C:B6",
+      "sha1": "E4:AA:C2:6C:41:92:C3:8F:45:11:2A:D4:76:53:2F:D2:B3:B3:E6:26"
+    },
+    {
+      "role": "legacy-deployment",
+      "file": "deployment_cert.der",
+      "algorithm": "RSA-4096",
+      "sha256": "63:FD:CD:65:8C:7B:DB:BF:0B:DF:2A:80:80:87:B1:30:78:30:57:71:1C:4A:68:55:7F:6D:6A:02:B0:E9:E5:3D",
+      "sha1": "4E:72:FB:06:43:32:9D:3F:86:61:D8:F9:82:6F:C9:C7:80:D7:65:D6"
+    }
+  ]
 }

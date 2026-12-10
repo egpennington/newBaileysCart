@@ -230,6 +230,20 @@ describe('FORGE workflow wiring (FORGE-FP-01)', () => {
     assert.equal(sec[g]['continue-on-error'], undefined);
   });
 
+  test('R4b: the secret-scan job tests the allowlist behaviour with the pinned binary before both scans (PL-PP-WP03-69)', () => {
+    const sec = jobs.secrets.steps;
+    const install = sec.findIndex((s) => s.name === 'Install gitleaks (checksum pinned)');
+    const behaviour = sec.findIndex((s) => s.name === 'Secret-scan allowlist behaviour (PL-PP-WP03-69)');
+    const history = sec.findIndex((s) => s.name === 'Scan full git history');
+    const tree = sec.findIndex((s) => s.name === 'Scan working tree');
+    assert.ok(install >= 0 && install < behaviour && behaviour < history && history < tree, 'install, behaviour, history, tree');
+    assert.equal(sec[behaviour].run, 'GITLEAKS=./gitleaks bash scripts/check-gitleaks-allowlist.sh');
+    assert.equal(sec[behaviour].if, undefined);
+    assert.equal(sec[behaviour]['continue-on-error'], undefined);
+    assert.equal(sec[history].run, './gitleaks git --config .gitleaks.toml --redact --verbose .');
+    assert.equal(sec[tree].run, './gitleaks dir --config .gitleaks.toml --redact --verbose .');
+  });
+
   test('R4a: the always-run Firebase guard job runs the guard and the hosting check, unconditionally (PL-PP-WP03-62, -65)', () => {
     const steps = jobs['firebase-guard'].steps;
     const guard = steps.find((s) => s.name === 'Firebase configuration guard (PL-PP-WP00-05, PL-PP-WP03-62)');

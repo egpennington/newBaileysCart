@@ -17,24 +17,36 @@ internal data class HostedConfig(val projectId: String, val applicationId: Strin
  * RELEASE source set (BC-PLAY-READY-01 R1a). The hosted environment: HTTPS callables, the platform's
  * default certificate validation, and App Check with the Play Integrity provider on every callable.
  *
- * NO HOSTED PROJECT IS APPROVED YET (Gate C closed; PL authorization A3 is needed). [config] is
- * therefore null and every entry point throws [EnvironmentUnavailableException] before Firebase is
- * initialized or any request is made. R4 sets [config] to the approved closed-test project.
+ * BC-PLAY-READY-01 R4b (register v1.26, console step 10, 2026-12-09): [config] names the approved
+ * project. These values are public client identifiers, not secrets: the API key is restricted in
+ * Google Cloud to this package with the three Play app-signing SHA-1s and to four APIs, and every
+ * callable requires App Check (Play Integrity). They must equal config/hosted-firebase.json, which
+ * scripts/check-no-real-firebase.sh and FORGE enforce; the API key may appear only in this file.
+ * Nothing is deployed yet: until the backend is, callables fail and the app shows the error.
  */
 internal object HostedEnvironment : FamilyEnvironment {
     private const val NOT_CONFIGURED = "No hosted Firebase project is configured for this build."
 
-    private val config: HostedConfig? = null
+    private val config: HostedConfig? = HostedConfig(
+        projectId = "penningtonlabs-baileyscart",
+        applicationId = "1:76152746538:android:b4396a1a04c5caf0818953",
+        apiKey = "AIzaSyCXmW-CiF-x8jbT3c4hzLy-4-mkRFVP_MU",
+        region = "us-central1",
+    )
+
+    /** For release unit tests only. */
+    internal val hostedConfig: HostedConfig? get() = config
 
     override val banner: String = ""
 
     override val appCheckRequired: Boolean = true
 
-    /** R1b (B2): false until R4 sets [config]; the app then shows "service unavailable" and makes no call. */
+    /** R1b (B2): without [config] the app shows "service unavailable" and makes no call. R4b sets it. */
     override val configured: Boolean get() = config != null
 
-    /** No invite links until the hosted domain and its fallback page exist (R4). Codes still work. */
-    override val inviteLinkBase: String? = null
+    /** R4b (P7): invite links on the canonical domain; the code travels in the fragment (B1). The
+     *  release App Links filter (src/release/AndroidManifest.xml) verifies against assetlinks.json. */
+    override val inviteLinkBase: String? = "https://baileyscart.com/join"
 
     private fun configured(): HostedConfig = config ?: throw EnvironmentUnavailableException(NOT_CONFIGURED)
 

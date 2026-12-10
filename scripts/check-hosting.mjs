@@ -13,6 +13,12 @@
 // What "safe" means here (invite-code confidentiality, PL decision B1): every page loads only
 // same-origin resources under a strict CSP, sends no referrer, has no inline script or style, no
 // forms, frames or external resources; join.js makes no network request and strips the fragment.
+//
+// R4b branding (PL approval 2026-12-09, register BC-R4b-BRAND): exactly the approved brand files are
+// allowed, with checked dimensions; the only <img> allowed is the same-origin logo; every page links
+// the favicons, the Apple touch icon, the web manifest and the brand theme colour; the manifest is
+// pinned (name, display "browser", colours, icons that exist at their declared sizes); the CSP gains
+// exactly manifest-src 'self'.
 import fs from 'node:fs';
 import path from 'node:path';
 import { validateAssetLinks } from './make-assetlinks.mjs';
@@ -28,6 +34,38 @@ const read = (p) => fs.readFileSync(p, 'utf8');
 const PLACEHOLDERS = new Set(['{{CONTACT_EMAIL}}', '{{EFFECTIVE_DATE}}']);
 const PLAY_URL = 'https://play.google.com/store/apps/details?id=com.penningtonlabs.baileyscart';
 const REQUIRED_PAGES = ['index.html', 'privacy.html', 'delete-account.html', 'join.html', '404.html'];
+const BRAND_GREEN = '#218B13';
+// Approved brand files and their exact pixel sizes (PNG) or contained sizes (ICO).
+const BRAND_FILES = {
+  'favicon.ico': [16, 32, 48],
+  'favicon-16x16.png': [16],
+  'favicon-32x32.png': [32],
+  'apple-touch-icon.png': [180],
+  'android-chrome-192x192.png': [192],
+  'android-chrome-512x512.png': [512],
+};
+const BRAND_IMG_SRCS = new Set(['/android-chrome-192x192.png']);
+const REQUIRED_HEAD = [
+  '<link rel="icon" href="/favicon.ico" sizes="48x48">',
+  '<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">',
+  '<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">',
+  '<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">',
+  '<link rel="manifest" href="/site.webmanifest">',
+  `<meta name="theme-color" content="${BRAND_GREEN}">`,
+];
+
+/** Pixel sizes in a PNG (from IHDR, must be RGBA 8-bit) or an ICO directory; null if neither. */
+export function imageSizes(buf) {
+  if (buf.length > 33 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+    const w = buf.readUInt32BE(16), hh = buf.readUInt32BE(20), depth = buf[24], type = buf[25];
+    return w === hh && depth === 8 && type === 6 ? [w] : [`${w}x${hh} depth ${depth} type ${type}`];
+  }
+  if (buf.length > 6 && buf.readUInt16LE(0) === 0 && buf.readUInt16LE(2) === 1) {
+    const n = buf.readUInt16LE(4);
+    return Array.from({ length: n }, (_, i) => buf[6 + 16 * i] || 256).sort((a, b) => a - b);
+  }
+  return null;
+}
 
 // ---- firebase.json hosting block ----
 const fb = JSON.parse(read(path.join(root, 'backend/firebase.json')));
@@ -43,17 +81,19 @@ if (!h || typeof h !== 'object' || Array.isArray(h)) {
   const header = (k) => all?.headers?.find((x) => x.key.toLowerCase() === k.toLowerCase())?.value;
   const csp = header('Content-Security-Policy') ?? '';
   const directives = Object.fromEntries(csp.split(';').map((d) => d.trim()).filter(Boolean).map((d) => { const [k, ...v] = d.split(/\s+/); return [k, v.join(' ')]; }));
-  const want = { 'default-src': "'none'", 'script-src': "'self'", 'style-src': "'self'", 'img-src': "'self'", 'base-uri': "'none'", 'form-action': "'none'", 'frame-ancestors': "'none'" };
+  const want = { 'default-src': "'none'", 'script-src': "'self'", 'style-src': "'self'", 'img-src': "'self'", 'manifest-src': "'self'", 'base-uri': "'none'", 'form-action': "'none'", 'frame-ancestors': "'none'" };
   for (const [k, v] of Object.entries(want)) if (directives[k] !== v) fail(`CSP ${k} must be exactly ${v} (got ${directives[k] ?? 'nothing'})`);
   for (const k of Object.keys(directives)) if (!(k in want)) fail(`CSP has an unexpected directive ${k}`);
   if (header('Referrer-Policy') !== 'no-referrer') fail('Referrer-Policy must be no-referrer');
   if (header('X-Content-Type-Options') !== 'nosniff') fail('X-Content-Type-Options must be nosniff');
+  const mf = (h.headers ?? []).find((x) => x.source === '/site.webmanifest');
+  if (mf?.headers?.find((x) => x.key.toLowerCase() === 'content-type')?.value !== 'application/manifest+json') fail('/site.webmanifest must be served as application/manifest+json');
 }
 
 // ---- pages ----
 const files = fs.existsSync(pub) ? fs.readdirSync(pub, { recursive: true }).map((f) => String(f).replaceAll('\\', '/')) : [];
 for (const p of REQUIRED_PAGES) if (!files.includes(p)) fail(`missing page ${p}`);
-const allowedFiles = new Set([...REQUIRED_PAGES, 'join.js', 'styles.css', '.well-known', '.well-known/assetlinks.json']);
+const allowedFiles = new Set([...REQUIRED_PAGES, 'join.js', 'styles.css', 'site.webmanifest', ...Object.keys(BRAND_FILES), '.well-known', '.well-known/assetlinks.json']);
 for (const f of files) if (!allowedFiles.has(f)) fail(`unexpected file in hosting/public: ${f}`);
 
 const placeholdersSeen = new Set();
@@ -66,7 +106,14 @@ for (const f of files.filter((x) => x.endsWith('.html'))) {
   if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(html)) fail(`${f}: inline <script>`);
   if (/<style\b/i.test(html) || /\sstyle\s*=/i.test(html)) fail(`${f}: inline style`);
   if (/\son[a-z]+\s*=/i.test(html)) fail(`${f}: inline event handler`);
-  if (/<(form|iframe|object|embed|img|video|audio|source|base)\b/i.test(html)) fail(`${f}: forbidden element`);
+  if (/<(form|iframe|object|embed|video|audio|source|base|picture|svg)\b/i.test(html)) fail(`${f}: forbidden element`);
+  for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
+    const src = /\bsrc="([^"]*)"/i.exec(m[0])?.[1];
+    if (!BRAND_IMG_SRCS.has(src)) fail(`${f}: image ${src ?? '(no src)'} not allowed (only the brand logo)`);
+    if (!/\balt="[^"]+"/i.test(m[0])) fail(`${f}: the logo image needs alt text`);
+    if (/\bsrcset=/i.test(m[0])) fail(`${f}: srcset not allowed`);
+  }
+  for (const tag of REQUIRED_HEAD) if (!html.includes(tag)) fail(`${f}: missing ${tag}`);
   for (const m of html.matchAll(/<script\b[^>]*\bsrc="([^"]*)"/gi)) {
     if (!(f === 'join.html' && m[1] === '/join.js')) fail(`${f}: script ${m[1]} not allowed`);
   }
@@ -78,12 +125,43 @@ for (const f of files.filter((x) => x.endsWith('.html'))) {
   if (!/Pennington Labs/.test(html) && f !== '404.html') fail(`${f}: must name the publisher, Pennington Labs`);
 }
 
+// ---- brand files and the web manifest ----
+for (const [name, sizes] of Object.entries(BRAND_FILES)) {
+  if (!files.includes(name)) { fail(`missing brand file ${name}`); continue; }
+  const got = imageSizes(fs.readFileSync(path.join(pub, name)));
+  if (JSON.stringify(got) !== JSON.stringify(sizes)) fail(`${name}: expected ${name.endsWith('.ico') ? 'ICO sizes' : 'an RGBA 8-bit PNG of'} ${sizes.join('/')} px, got ${JSON.stringify(got)}`);
+}
+if (files.includes('site.webmanifest')) {
+  let m = null;
+  try { m = JSON.parse(read(path.join(pub, 'site.webmanifest'))); } catch { fail('site.webmanifest is not valid JSON'); }
+  if (m) {
+    const keys = Object.keys(m).sort().join(',');
+    if (keys !== 'background_color,display,icons,name,short_name,theme_color') fail(`site.webmanifest: unexpected keys ${keys}`);
+    if (m.name !== "Bailey's Cart" || m.short_name !== "Bailey's Cart") fail('site.webmanifest: name and short_name must be "Bailey\'s Cart"');
+    if (m.display !== 'browser') fail('site.webmanifest: display must be "browser" (a website, not an installable app)');
+    if (m.theme_color !== BRAND_GREEN) fail(`site.webmanifest: theme_color must be ${BRAND_GREEN}`);
+    if (m.background_color !== '#FFFFFF') fail('site.webmanifest: background_color must be #FFFFFF');
+    for (const icon of Array.isArray(m.icons) ? m.icons : []) {
+      const name = String(icon.src ?? '').replace(/^\//, '');
+      if (!/^\/[a-z0-9-]+\.png$/.test(String(icon.src)) || !files.includes(name)) { fail(`site.webmanifest: icon ${icon.src} is not a same-origin brand PNG`); continue; }
+      const px = imageSizes(fs.readFileSync(path.join(pub, name)))?.[0];
+      if (icon.sizes !== `${px}x${px}` || icon.type !== 'image/png') fail(`site.webmanifest: icon ${icon.src} declares ${icon.sizes} but is ${px}x${px}`);
+    }
+    if (!Array.isArray(m.icons) || m.icons.length !== 2) fail('site.webmanifest: exactly the 192 and 512 icons');
+  }
+} else fail('missing site.webmanifest');
+
 const del = files.includes('delete-account.html') ? read(path.join(pub, 'delete-account.html')) : '';
 for (const needle of ['id="in-app"', 'id="without-app"', 'You do not need the app installed', 'from the email address you use to sign in', 'id="what-is-deleted"', 'id="what-is-kept"', "Bailey's Cart", 'mailto:']) {
   if (!del.includes(needle)) fail(`delete-account.html: missing "${needle}" (the no-app deletion request path)`);
 }
+// BC-R4b F-1 (PL rules 1-6, register v1.27; PL-PP-WP03-71): personal account deletion is described apart
+// from owner-authorized family deletion, and every signed-in user is told where Delete account is.
+for (const needle of ['your personal account', "Only a family's owner", 'whether or not they belong to a family', 'id="if-member"', 'The families themselves are not affected', 'A member cannot delete a family or another member', 'id="if-owner"', 'Your family is also closed and deleted', 'Your members keep their own accounts', 'Ownership cannot be passed']) {
+  if (!del.includes(needle)) fail(`delete-account.html: missing "${needle}" (F-1: personal vs owner-authorized family deletion)`);
+}
 const priv = files.includes('privacy.html') ? read(path.join(pub, 'privacy.html')) : '';
-for (const needle of ['What we collect', 'How long we keep it', 'href="/delete-account"', 'mailto:']) {
+for (const needle of ['What we collect', 'How long we keep it', 'href="/delete-account"', 'mailto:', 'personal account deletion', 'family deletion):</strong> only the owner']) {
   if (!priv.includes(needle)) fail(`privacy.html: missing "${needle}"`);
 }
 

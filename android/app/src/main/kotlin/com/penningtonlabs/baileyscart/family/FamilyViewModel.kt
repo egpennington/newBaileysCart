@@ -89,8 +89,16 @@ sealed interface FamilyUi {
 /** R2: the Leave confirmation. [unsent] is null when the count is not known. */
 data class LeavePrompt(val familyName: String?, val unsent: Int?, val busy: Boolean = false, val message: String? = null)
 
-/** R2: the Delete-account confirmation (password re-entry). [owner] chooses the explanation. */
-data class DeletePrompt(val owner: Boolean, val familyName: String?, val busy: Boolean = false, val message: String? = null)
+/**
+ * R2: the Delete-account confirmation (password re-entry). F-1: [consequence] chooses the explanation,
+ * from a fresh `account.getSession` (see [DeleteConsequences]); [check] tells one opening from the next.
+ */
+data class DeletePrompt(
+    val consequence: DeleteConsequence,
+    val check: Long,
+    val busy: Boolean = false,
+    val message: String? = null,
+)
 
 /** The sign-out confirmation (D11-3). [unsent] is null when the count is not known (store locked or opening). */
 data class SignOutPrompt(val unsent: Int?)
@@ -158,6 +166,9 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
     private var familyEpoch: Long = 1
     private var isOwner = false
     private var visible = false
+
+    /** F-1: counts Delete-account openings, so a late session answer never updates a newer prompt. */
+    private var deleteChecks = 0L
 
     /** R1b: an invite link that arrived before the account could preview it (signed out or unnamed). */
     private var pendingLink: String? = null
@@ -473,9 +484,20 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /**
+     * F-1: any signed-in user may ask to delete their own account (Settings in a family; the name,
+     * verification and no-family screens otherwise). The explanation comes from a fresh session, never
+     * from this screen's state; until it arrives, confirm stays disabled.
+     */
     fun requestDeleteAccount() {
-        val current = ui as? FamilyUi.InFamily
-        deletePrompt = DeletePrompt(owner = current?.isOwner == true, familyName = current?.familyName)
+        if (auth.currentUser == null || deletePrompt?.busy == true) return
+        val check = ++deleteChecks
+        deletePrompt = DeletePrompt(DeleteConsequence(DeleteScope.CHECKING), check)
+        backend.getSession { r ->
+            val prompt = deletePrompt
+            if (prompt == null || prompt.check != check) return@getSession // closed or reopened meanwhile
+            deletePrompt = prompt.copy(consequence = DeleteConsequences.from(r))
+        }
     }
 
     fun cancelDeleteAccount() {
@@ -488,6 +510,7 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
      */
     fun confirmDeleteAccount(password: String) {
         val prompt = deletePrompt ?: return
+        if (prompt.busy || !DeleteConsequences.canConfirm(prompt.consequence)) return
         val user = auth.currentUser ?: return
         val email = user.email
         if (email.isNullOrBlank() || password.isEmpty()) {

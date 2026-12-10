@@ -17,22 +17,54 @@ BC-PLAY-READY-01 R4. Prepared in R4a (2026-12-07) under the PL decisions P1 to P
 
 ## 2. Signing certificates: which fingerprint goes where (PL requirement 1)
 
-Three certificates exist. Only their public SHA-256 fingerprints are ever recorded (`config/signing-fingerprints.json`).
+Three certificates exist. Only their public fingerprints are ever recorded (`config/signing-fingerprints.json`). **Correction (PL, 2026-12-08):** the Google Cloud API key's Android restriction takes the **SHA-1**; Firebase App Check and App Links take the **SHA-256**. Both come from the **Play app-signing** certificate, never the upload certificate.
 
 | Certificate | Signs | Fingerprint source | Used for |
 |---|---|---|---|
 | **Upload key** (PL-held, `baileyscart-upload.jks`) | Only the bundle we upload to Play | Recorded 2026-12-07: `D8:8E:3E:2E:…:85:94` | Play accepts our uploads. Nothing in Firebase or App Links. |
-| **Play app-signing key** (Google-held) | Every APK Google Play installs on a phone | Play Console > Test and release > App integrity > App signing key certificate, SHA-256 | (a) the API key's Android-app restriction, (b) the Firebase Android app's SHA-256 (App Check Play Integrity), (c) `assetlinks.json` |
+| **Play app-signing key** (Google-held) | Every APK Google Play installs on a phone | Play Console > Test and release > App integrity > App signing key certificate: **SHA-1** and **SHA-256** | **SHA-1:** (a) the API key's Android-app restriction. **SHA-256:** (b) the Firebase Android app's fingerprint (App Check Play Integrity), (c) `assetlinks.json` |
 | **Debug key** (Android SDK) | Local debug builds | not recorded | Nothing hosted. Debug builds use the emulators only. |
 
-- **API key restriction:** Android apps `com.penningtonlabs.baileyscart` + the app-signing fingerprint. The upload fingerprint is not added: under the strict App Check policy (P5), an upload-signed sideloaded build cannot obtain App Check tokens anyway, so allowing it on the key would widen the key without enabling anything.
-- **App Check:** register the app-signing fingerprint on the Firebase Android app. Play Integrity's app recognition is tied to Play distribution, not to a fingerprint we choose.
-- **App Links:** `scripts/make-assetlinks.mjs` writes exactly the app-signing fingerprint and refuses the upload key (NC-173).
-- Record the app-signing fingerprint in `config/signing-fingerprints.json` (`appSigningKeySha256`) in R4b. It is public.
+- **API key restriction:** Android apps `com.penningtonlabs.baileyscart` + the app-signing **SHA-1** fingerprint (Google Cloud accepts only SHA-1 here). The upload fingerprint is not added: under the strict App Check policy (P5), an upload-signed sideloaded build cannot obtain App Check tokens anyway, so allowing it on the key would widen the key without enabling anything.
+- **App Check:** register the app-signing **SHA-256** fingerprint on the Firebase Android app. Play Integrity's app recognition is tied to Play distribution, not to a fingerprint we choose.
+- **App Links:** `scripts/make-assetlinks.mjs` writes exactly the app-signing **SHA-256** fingerprint and refuses the upload key (NC-173).
+- The three Play app-signing certificates (role, file, algorithm, SHA-256, SHA-1) are recorded in `config/signing-fingerprints.json` (schema 2, R4b). They are public. `scripts/make-assetlinks.mjs` writes `assetlinks.json` from them and refuses an incomplete or wrong set.
+
+### 2a. Quantum-ready hybrid app signing (Play Console, discovered 2026-12-08)
+
+Play Console now shows Bailey's Cart on **quantum-ready (hybrid) app signing** (App integrity > Protected with Play > Play Store protection > Manage Play app signing). New apps are enrolled automatically. **Google holds three app-signing keys, and which one a device sees depends on its Android version:**
+
+| Key (as labelled in Play Console) | Algorithm | Devices that verify with it |
+|---|---|---|
+| Current classical signing key | RSA 4096 | Android 17+ (hybrid, APK Signature Scheme v3.2, together with the PQC key); Android 13–16 enforce the "latest classical key" (v3.1) |
+| Post-quantum cryptography key | ML-DSA-65 | Android 17+ (v3.2) |
+| Previous app-signing key (downloaded as `deployment_cert.der`; "legacy deployment") | RSA 4096 | older devices and legacy features. Google's page notes that older versions recognize "the legacy key" for some features. |
+
+Google's instruction: "copy the fingerprints for three keys and register each of them with your API providers", and update `assetlinks.json` "with these fingerprints". Bailey's Cart supports Android 8.0+ (minSdk 26), so one release is verified with different keys on different phones. **Every consumer therefore gets the full set of three Play app-signing fingerprints. The upload certificate (`D8:8E…85:94`) is never registered anywhere.** Registering all three doesn't weaken security: they are all Google-held keys for this app; nothing else is added.
+
+| Consumer | What to register |
+|---|---|
+| Firebase Android app (App Check, Play Integrity) | the **SHA-256** of all three |
+| Google Cloud API key, Android restriction | the package name + **SHA-1** of each of the three (three entries) |
+| `assetlinks.json` (App Links) | the **SHA-256** of all three, exactly that set (`make-assetlinks.mjs` is extended in R4b to an exact-set check that still refuses the upload key) |
+| `config/signing-fingerprints.json` | each key's role, algorithm, SHA-256 and SHA-1 |
+| PL-PP-WP03-61 | the Play-delivered APK's signers (`apksigner verify --print-certs`; v3.2 needs a current apksigner) must all be in the registered set, and none may be the upload key |
+
+Release isolation is unaffected: it checks our unsigned build, not Play's signatures. APK Signature Scheme v4 is not used by hybrid-signed apps (Google: hybrid "is not compatible with v4 signing"); the project does not rely on v4. **No signing-key change is authorized:** don't use "Change key" or "Upgrade key".
 
 ## 3. Cost controls (P3)
 
-The PL approved a **$10/month budget with alerts at 50%, 90% and 100%**. Billing activation is not yet authorized.
+The PL approved a **$10/month budget with alerts at 50%, 90% and 100%**. Blaze was activated on 2026-12-08 (register v1.26, BC-R4b-GATE-C).
+
+**Free-trial credits and the budget (2026-12-08):** the billing account has the Google Cloud free trial ($300, 90 days). By default a budget counts spend **after** credits, so it stays at $0 and **no alert fires while credits last**. In the budget's settings, untick **Credits** (and promotions), so the 50/90/100% alerts track gross usage. That's also what the R4 consumption measurement needs (cost per active family must not be hidden by credits).
+
+**Service-level spend cap on Cloud Run functions (PL-added, 2026-12-08, $5/month; its exact mechanism is pending PL verification and is not verified by CODI):** if it stops or throttles functions when reached, then until the next period or a manual reset:
+- every callable fails: the app can't sync, create or join families, add items, leave, remove or **delete an account in-app**;
+- **both scheduled jobs stop**: account cleanup, family purges and recovery deadlines stall, so the 24-hour target is missed. The durable records survive, and the jobs resume where they stopped once functions run again; the overdue report flags the backlog on its first run;
+- the operator deletion path still works (it runs from the PL's machine through the Admin SDK, not through Cloud Run), so deletion requests can still be honoured;
+- data is not lost: Firestore and Auth are unaffected; phones keep their encrypted copies and queue edits offline.
+
+**Operational rule:** treat reaching the cap as an incident. Check the cause (abuse, a loop or real growth), then raise or reset the cap deliberately; don't wait for the month to roll over, because deletion obligations are time-bound. The $10 budget's 50% alert ($5) arrives at about the same point. Record the cap's exact type, amount and behaviour in `C:\devc-r4b-evidence\console\` once verified.
 
 **Google budgets alert; they do not cap spending.** What R4a puts in place, and what exists per service (verify each in the console at activation; quotas and prices change):
 
@@ -53,12 +85,13 @@ Expected bill at two phones: $0 to $2 a month.
 1. Create project `penningtonlabs-baileyscart` (if refused, stop: R4b changes the ID under PL approval). Do not enable Google Analytics.
 2. Upgrade to Blaze on the approved billing account. Create the budget: $10/month, alerts 50/90/100%.
 3. Firestore: create the default database, **Native mode, location `us-central1`** (permanent).
-4. Authentication: enable Email/Password only. Turn on email enumeration protection. Set the email templates' app name to "Bailey's Cart".
+4. Authentication: enable Email/Password only. Turn on email enumeration protection. Set the email templates' app name to "Bailey's Cart". **Mandatory (PL, 2026-12-08): Settings > User actions: "Enable delete" OFF, "Enable create (sign-up)" ON.** Direct client deletion would bypass `account.delete`: no revocation, an owned family left unclosed, no durable deletion record, no cleanup. The app never deletes Auth users itself; the backend uses the Admin SDK, which this setting does not affect. Verify with the Identity Toolkit admin config (`GET https://identitytoolkit.googleapis.com/admin/v2/projects/penningtonlabs-baileyscart/config`, as the PL): expect `client.permissions.disabledUserDeletion: true` and no `disabledUserSignup: true`. Record the response in the evidence.
 5. Project settings > Add app > Android, package `com.penningtonlabs.baileyscart`; add the **Play app-signing** SHA-256. Do **not** download `google-services.json` into any worktree (the guard fails on it); read the app ID and API key from the console instead.
-6. App Check > Apps > Android: Play Integrity provider. Set the strict policy (P5): app recognized by Play, device integrity required.
+6. App Check > Apps > Android: Play Integrity provider. Set the strict policy (P5): app recognized by Play, device integrity required. **As configured (2026-12-08):** PLAY_RECOGNIZED + **LICENSED** + device integrity, token TTL 1 hour, no debug tokens. LICENSED is stricter than P5: only installs acquired through Play pass, so testers must install from the Play testing link. Play Integrity quota is 10,000 standard requests a day. If linking fails with "project not found", the Play Console account needs a role on the Cloud project. On 2026-12-08 it was given Owner; review it after provisioning (keep one break-glass Owner, 2-step verification on both).
 7. Play Console > App integrity > Play Integrity API: link the Google Cloud project.
-8. Google Cloud console > APIs & Services > Credentials > the Android API key: application restriction Android apps (package + app-signing SHA-256); API restrictions to the APIs the app uses (Identity Toolkit, Token Service, Cloud Firestore, Firebase App Check). Record the restriction in the evidence.
-9. Give CODI only the public values: project ID, Android app ID, API key, app-signing fingerprint. Never service-account keys.
+8. Google Cloud console > APIs & Services > Credentials > the API key named **"Android key (auto created by Firebase)"**, the key Firebase creates when the Android app is registered and the one the app is configured with. Don't touch other keys such as a "Browser key (auto created by Firebase)"; don't delete any key: application restriction Android apps (package + **app-signing SHA-1**); API restrictions to the APIs the app uses (Identity Toolkit, Token Service, Cloud Firestore, Firebase App Check). Record the restriction in the evidence.
+9. Hosting > Add custom domain: `baileyscart.com` (PL P7, 2026-12-08; canonical product domain). Add the DNS records Firebase shows at the domain registrar and wait for verification and the certificate. **Do not deploy Hosting**: deployment stays blocked until the public-page values are approved.
+10. Give CODI only the public values: project ID, Android app ID, API key, app-signing SHA-256 and SHA-1. Never service-account keys.
 
 ## 5. Deploy (PL runs it, logged in as themself)
 
