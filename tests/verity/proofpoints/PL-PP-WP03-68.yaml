@@ -26,6 +26,6 @@ evidence:
 depths:
   D1: "n/a"
   D2: "local PASS: branding tests 21/21; check-hosting PASS; Android build, lint (warnings as errors) and unit tests PASS (154/54/48); release isolation and bundle check PASS; NC-176 to NC-186 CAUGHT on attempt 1"
-  D3: "n/a"
-  D4: "NOT_RUN (GAI)"
-status: "PARTIAL: local D2 PASS; PL final visual approval GIVEN 2026-12-09 (candidate-v2: adaptive at 50%, themed monochrome, Play icon, web icons, option B favicons, #218B13; CipherMuse visual review PASS); FORGE, GAI D4 and physical-device verification pending"
+  D3: "PASS: PR #51 FORGE run 48435576228 on a0c9093 (the R4b + F-1 candidate), SUCCESS 12/12, 2026-12-09 23:59:20 to 2026-12-10 00:32:25 UTC, 8 artifacts [CI]: branding tests in the FORGE self-tests, Android build/lint/unit tests, release isolation and bundle check. Post-merge FORGE run 48443923556 on develop@649c7c8 (merge of a0c9093; identical tree): SUCCESS 12/12"
+  D4: "PASS / GO: GAI D4 report for PR #51 (candidate a0c9093) and the GAI addendum reconciling CipherMuse CM-01 to CM-03, both PL-relayed 2026-12-09; preserved in C:/dev/bc-r4b-evidence/gai-review/ (report section 2.7)"
+status: "PARTIAL: local D2, FORGE D3 (run 48435576228) and GAI D4 PASS; PL final visual approval given 2026-12-09; CipherMuse visual review PASS. Physical-device launcher verification NOT_RUN (with PL-PP-WP03-61, -66)"
