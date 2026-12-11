@@ -205,7 +205,7 @@ describe("email verification over the callable wire", () => {
     assert.equal(env.status, "COMMITTED");
     assert.equal(env.opId, null);
     assertSessionDataConformsToA1(env.data); // T-GAP-1, over the callable wire
-    assert.deepEqual(env.data, { ownedFamilyId: null, joinedFamilies: [], trialEligible: true, selectedFamilySuggestion: null });
+    assert.deepEqual(env.data, { ownedFamilyId: null, joinedFamilies: [], trialEligible: true, selectedFamilySuggestion: null, eligibility: { trial: "ELIGIBLE", reason: "NONE" }, endedMembership: false });
   });
 });
 

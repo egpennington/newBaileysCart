@@ -4,6 +4,9 @@
  * reverse-index cross-checking. ProofPoint PL-PP-WP03-14 (partial). Every successful response is
  * checked against API Amendment A1 v0.2 §A1.5 (T-GAP-1).
  */
+// BC-ELIG-01: these tests exercise the dormant reservation/billing machinery, so families.create runs in the
+// Billing-milestone mode (billingOffered: true). Production wiring never sets it: an ineligible create is
+// refused with SUBSCRIPTION_REQUIRED (test/emulator/eligibility.test.ts, PL-PP-WP03-73).
 import { strict as assert } from "node:assert";
 import { before, describe, test } from "node:test";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
@@ -43,7 +46,7 @@ describe("account.getSession", () => {
     assert.equal(res.status, "COMMITTED");
     assert.equal(res.opId, null);
     assert.equal(res.serverTime, "2026-10-28T12:00:00.000Z");
-    assert.deepEqual(res.data, { ownedFamilyId: null, joinedFamilies: [], trialEligible: true, selectedFamilySuggestion: null });
+    assert.deepEqual(res.data, { ownedFamilyId: null, joinedFamilies: [], trialEligible: true, selectedFamilySuggestion: null, eligibility: { trial: "ELIGIBLE", reason: "NONE" }, endedMembership: false });
   });
 
   test("a valid caller opId is echoed", async () => {
@@ -58,7 +61,7 @@ describe("account.getSession", () => {
   test("trial owner: READ_WRITE before trial end, READ_ONLY from trial end", async () => {
     const clock = new FakeClock(T0);
     const uid = uniqueUid("owner");
-    const created = await familiesCreateHandler({ db, clock })(verified(uid), {
+    const created = await familiesCreateHandler({ db, billingOffered: true, clock })(verified(uid), {
       apiVersion: "v0.4",
       opId: newOpId(),
       payload: { displayName: "Home" },
@@ -81,6 +84,8 @@ describe("account.getSession", () => {
       ],
       trialEligible: false,
       selectedFamilySuggestion: familyId,
+      eligibility: { trial: "INELIGIBLE", reason: "PRIOR_TRIAL" },
+      endedMembership: false,
     });
 
     clock.millis = T0 + TRIAL_DURATION_MS;
@@ -93,7 +98,7 @@ describe("account.getSession", () => {
     const clock = new FakeClock(T0);
     const uid = uniqueUid("unpaid");
     await db.doc(`trialLedger/${uid}`).set({ consumedAt: Timestamp.fromMillis(T0), familyId: "old", opId: newOpId() });
-    const created = await familiesCreateHandler({ db, clock })(verified(uid), { apiVersion: "v0.4", opId: newOpId(), payload: {} });
+    const created = await familiesCreateHandler({ db, billingOffered: true, clock })(verified(uid), { apiVersion: "v0.4", opId: newOpId(), payload: {} });
     const familyId = created.data.familyId;
     for (const now of [T0, T0 + 2 * 86_400_000]) {
       clock.millis = now;
@@ -110,13 +115,15 @@ describe("account.getSession", () => {
         ],
         trialEligible: false,
         selectedFamilySuggestion: null,
+        eligibility: { trial: "INELIGIBLE", reason: "PRIOR_TRIAL" },
+        endedMembership: false,
       });
     }
   });
 
   test("privacy: owned + joined families only; joined families carry no owner-only fields", async () => {
     const clock = new FakeClock(T0);
-    const create = familiesCreateHandler({ db, clock });
+    const create = familiesCreateHandler({ db, billingOffered: true, clock });
     const me = uniqueUid("me");
     const alice = uniqueUid("alice");
     const bob = uniqueUid("bob");
@@ -153,7 +160,7 @@ describe("account.getSession", () => {
 
   test("member of a usable family, owner of an unpaid one: suggestion is the usable family", async () => {
     const clock = new FakeClock(T0);
-    const create = familiesCreateHandler({ db, clock });
+    const create = familiesCreateHandler({ db, billingOffered: true, clock });
     const me = uniqueUid("me2");
     const host = uniqueUid("host");
     await db.doc(`trialLedger/${me}`).set({ consumedAt: Timestamp.fromMillis(T0), familyId: "old", opId: newOpId() });
@@ -165,7 +172,7 @@ describe("account.getSession", () => {
 
   test("reverse index alone grants nothing: a stale or inactive edge is excluded", async () => {
     const clock = new FakeClock(T0);
-    const create = familiesCreateHandler({ db, clock });
+    const create = familiesCreateHandler({ db, billingOffered: true, clock });
     const me = uniqueUid("stale");
     const other = uniqueUid("other");
     const otherFam = (await create(verified(other), { apiVersion: "v0.4", opId: newOpId(), payload: {} })).data.familyId;
@@ -186,7 +193,7 @@ describe("account.getSession", () => {
     const clock = new FakeClock(T0);
     const me = uniqueUid("claim");
     const owner = uniqueUid("realowner");
-    const fam = (await familiesCreateHandler({ db, clock })(verified(owner), { apiVersion: "v0.4", opId: newOpId(), payload: {} })).data
+    const fam = (await familiesCreateHandler({ db, billingOffered: true, clock })(verified(owner), { apiVersion: "v0.4", opId: newOpId(), payload: {} })).data
       .familyId;
     const edge = { role: "OWNER", state: "ACTIVE", joinedAt: Timestamp.fromMillis(T0) };
     await db.doc(`families/${fam}/members/${me}`).set(edge);
@@ -201,11 +208,11 @@ describe("account.getSession", () => {
     const session = accountGetSessionHandler({ db, clock });
     const fresh = await session({ uid: uniqueUid("unv-new"), emailVerified: false }, SESSION_REQ);
     assert.equal(fresh.status, "COMMITTED");
-    assert.deepEqual(fresh.data, { ownedFamilyId: null, joinedFamilies: [], trialEligible: true, selectedFamilySuggestion: null });
+    assert.deepEqual(fresh.data, { ownedFamilyId: null, joinedFamilies: [], trialEligible: true, selectedFamilySuggestion: null, eligibility: { trial: "ELIGIBLE", reason: "NONE" }, endedMembership: false });
 
     // An owner whose token is no longer verified still gets the full session.
     const uid = uniqueUid("unv-owner");
-    const familyId = (await familiesCreateHandler({ db, clock })(verified(uid), { apiVersion: "v0.4", opId: newOpId(), payload: {} })).data
+    const familyId = (await familiesCreateHandler({ db, billingOffered: true, clock })(verified(uid), { apiVersion: "v0.4", opId: newOpId(), payload: {} })).data
       .familyId;
     const owned = await session({ uid, emailVerified: false }, SESSION_REQ);
     assert.equal(owned.status, "COMMITTED");
@@ -216,6 +223,8 @@ describe("account.getSession", () => {
       ],
       trialEligible: false,
       selectedFamilySuggestion: familyId,
+      eligibility: { trial: "INELIGIBLE", reason: "PRIOR_TRIAL" },
+      endedMembership: false,
     });
   });
 
@@ -276,7 +285,7 @@ describe("account.getSession over malformed storage (HB-1, HB-2, HB-3)", () => {
   /** A genuine Slice 1 owner (families.create), so every record not altered by the test is real. */
   async function realOwner(label: string): Promise<{ uid: string; familyId: string }> {
     const uid = uniqueUid(label);
-    const created = await familiesCreateHandler({ db, clock })(verified(uid), {
+    const created = await familiesCreateHandler({ db, billingOffered: true, clock })(verified(uid), {
       apiVersion: "v0.4",
       opId: newOpId(),
       payload: { displayName: "Home" },

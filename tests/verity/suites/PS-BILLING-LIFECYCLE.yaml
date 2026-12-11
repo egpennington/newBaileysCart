@@ -23,3 +23,9 @@ status_source: docs/wp03/evidence/EVIDENCE_MANIFEST.md
 scope_note_bc_play_ready_r1b: "BC-PLAY-READY-01 R1b (PL-authorized 2026-12-03): the customer family experience on the local Emulator Suite: onboarding, profile, families, invites with preview, join, members, settings, picker, read-only after the trial; the family app is the launcher of every build (release: service unavailable). Local evidence; FORGE and GAI D4 pending."
 proofpoints_in_bc_play_ready_r1b:
   - PL-PP-WP03-54 (partial)
+scope_note_bc_elig_01: "BC-ELIG-01 (PL implementation authorization 2026-12-10; register v1.29): trial eligibility, keys, G-02 recovery, Operation Yukon conversion. Emulator and FORGE evidence; hosted and physical-phone parts deferred to R4c."
+proofpoints_in_bc_elig_01:
+  - PL-PP-WP03-72 (partial)
+  - PL-PP-WP03-73 (partial)
+  - PL-PP-WP03-79 (partial)
+  - PL-PP-WP03-80 (partial)

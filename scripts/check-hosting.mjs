@@ -160,8 +160,13 @@ for (const needle of ['id="in-app"', 'id="without-app"', 'You do not need the ap
 for (const needle of ['your personal account', "Only a family's owner", 'whether or not they belong to a family', 'id="if-member"', 'The families themselves are not affected', 'A member cannot delete a family or another member', 'id="if-owner"', 'Your family is also closed and deleted', 'Your members keep their own accounts', 'Ownership cannot be passed']) {
   if (!del.includes(needle)) fail(`delete-account.html: missing "${needle}" (F-1: personal vs owner-authorized family deletion)`);
 }
+// BC-ELIG-01 (register v1.29; PL-PP-WP03-78): the pages describe the implemented trial-eligibility rules.
+for (const needle of ["Starting their own family doesn't include another free trial", 'A protected code made from your email address']) {
+  if (!del.includes(needle)) fail(`delete-account.html: missing "${needle}" (BC-ELIG-01 trial eligibility)`);
+}
+if (del.includes('which includes a free trial only if')) fail('delete-account.html: describes the superseded R-3 trial rule');
 const priv = files.includes('privacy.html') ? read(path.join(pub, 'privacy.html')) : '';
-for (const needle of ['What we collect', 'How long we keep it', 'href="/delete-account"', 'mailto:', 'personal account deletion', 'family deletion):</strong> only the owner']) {
+for (const needle of ['What we collect', 'How long we keep it', 'href="/delete-account"', 'mailto:', 'personal account deletion', 'family deletion):</strong> only the owner', 'Trial eligibility', 'for 400 days after you delete it', '<h2>Free trial</h2>']) {
   if (!priv.includes(needle)) fail(`privacy.html: missing "${needle}"`);
 }
 

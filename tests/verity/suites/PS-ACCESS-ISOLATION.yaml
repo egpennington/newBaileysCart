@@ -39,3 +39,6 @@ proofpoints_in_bc_play_ready_r2:
 scope_note_bc_r4b_f1: "BC-R4b F-1 (PL authorization 2026-12-09; register v1.27): personal account deletion is self-only and open to every signed-in user; family deletion is owner-only (through the owner's own account.delete); members keep their accounts and trial records. No handler change; emulator, wire and FORGE evidence."
 proofpoints_in_bc_r4b_f1:
   - PL-PP-WP03-70 (partial)
+scope_note_bc_elig_01: "BC-ELIG-01 (PL implementation authorization 2026-12-10; register v1.29): trial eligibility, keys, G-02 recovery, Operation Yukon conversion. Emulator and FORGE evidence; hosted and physical-phone parts deferred to R4c."
+proofpoints_in_bc_elig_01:
+  - PL-PP-WP03-83 (partial)

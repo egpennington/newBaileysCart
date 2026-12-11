@@ -1,0 +1,26 @@
+# New in BC-ELIG-01 (PL implementation authorization 2026-12-10; register v1.29; architecture document 14).
+id: PL-PP-WP03-84
+name: "Conversion persistence: the screen and the Create outcome come from server state alone, the same after reinstall, cleared storage or a new device; ineligible-not-revoked accounts never see 'no longer available'"
+feature: "account.getSession (eligibility, endedMembership); app Conversion.showConversion"
+suite: PS-OFFLINE-SYNC
+risk: high
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "BC-ELIG-01 (local emulators and FORGE; nothing deployed)"
+slice_coverage: "PARTIAL. Emulator and FORGE evidence; hosted behaviour (real Secret Manager keys, scheduling, two physical phones) stays in R4c"
+preconditions:
+  - "BC-ELIG-01 tree"
+steps:
+  - "emulator eligibility.test.ts (session hints); JVM ConversionTest; journey with pm clear"
+  - "Negative controls NC-235, NC-236"
+expected:
+  - "Every check passes; each negative control is caught, its file restored and confirmed by SHA-256, with the full log kept"
+evidence:
+  - "C:/dev/bc-elig-01-evidence/"
+depths:
+  D1: "PASS: Android unit debug 166, release 67, core 48; lint no issues (android/build-run3-offline.log) (ConversionTest); PASS: FORGE self-tests 239/239 in one serial run on an LF copy of the working tree (forge/selftests-full-run2.log)"
+  D2: "PASS: Yukon two-emulator journeys 36/36, run of record run6 (yukon/RUNS.md, yukon/run6/result.json) (Y-4 cleared storage and new device); negative controls CAUGHT and restored by SHA-256 (nc/NC_SUMMARY.md)"
+  D3: "PENDING (FORGE)"
+  D4: "NOT_RUN (GAI)"
+status: "PARTIAL: local D1/D2 PASS (2026-12-11); D3 FORGE and D4 GAI pending; hosted and physical-device parts stay in R4c (PL-PP-WP03-77)"

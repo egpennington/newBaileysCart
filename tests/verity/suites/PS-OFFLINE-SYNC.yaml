@@ -27,3 +27,9 @@ proofpoints_in_bc_family_sync_01_step2:
 scope_note_bc_play_ready_r4a: "BC-PLAY-READY-01 R4: the two-physical-phone hosted acceptance (prepared in R4a; NOT_RUN until Gate C, deployment and account authorization)."
 proofpoints_in_bc_play_ready_r4a:
   - PL-PP-WP03-66 (planned)
+scope_note_bc_elig_01: "BC-ELIG-01 (PL implementation authorization 2026-12-10; register v1.29): trial eligibility, keys, G-02 recovery, Operation Yukon conversion. Emulator and FORGE evidence; hosted and physical-phone parts deferred to R4c."
+proofpoints_in_bc_elig_01:
+  - PL-PP-WP03-75 (partial)
+  - PL-PP-WP03-76 (partial)
+  - PL-PP-WP03-77 (partial)
+  - PL-PP-WP03-84 (partial)

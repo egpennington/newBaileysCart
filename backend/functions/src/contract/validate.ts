@@ -467,6 +467,11 @@ export interface AccountDeleteRequest {
 }
 
 /** account.delete: `{apiVersion, opId}` only. The account is always the authenticated caller. */
+/** BC-ELIG-01 account.confirmEmail: `{apiVersion, opId}` only; the account is always the caller. */
+export function parseConfirmEmailRequest(data: unknown): AccountDeleteRequest {
+  return parseAccountDeleteRequest(data);
+}
+
 export function parseAccountDeleteRequest(data: unknown): AccountDeleteRequest {
   const obj = asPlainObject(data, "request");
   checkApiVersion(obj);

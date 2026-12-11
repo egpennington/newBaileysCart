@@ -6,6 +6,8 @@
  *   cross-entry invariants, fail the whole call (PL output decision 2026-10-31: INTERNAL).
  * Every finding is reported as an integrity event carrying identifiers only, never user data.
  */
+import { factsOf, sessionEligibility } from "./eligibility.js";
+import type { TrialReason } from "./eligibility.js";
 import { Timestamp } from "firebase-admin/firestore";
 import { checkDisplayName } from "../contract/validate.js";
 import { toRfc3339 } from "./clock.js";
@@ -26,8 +28,13 @@ export interface FamilySummary {
 export interface SessionData {
   readonly ownedFamilyId: string | null;
   readonly joinedFamilies: readonly FamilySummary[];
+  /** Same meaning as `eligibility.trial == "ELIGIBLE"` (kept for compatibility; BC-ELIG-01). */
   readonly trialEligible: boolean;
   readonly selectedFamilySuggestion: string | null;
+  /** BC-ELIG-01 hints (A3-PLAY ELIG §4); commands decide. */
+  readonly eligibility: { readonly trial: "ELIGIBLE" | "INELIGIBLE"; readonly reason: TrialReason };
+  /** This account had an accepted membership that is no longer ACTIVE. */
+  readonly endedMembership: boolean;
 }
 
 /** A family the caller is in: both membership edges exist and are ACTIVE. */
@@ -44,6 +51,10 @@ export interface StoredSession {
   /** `users/{uid}.ownedFamilyId` as stored (absent is `undefined`). */
   readonly ownedFamilyId: unknown;
   readonly trialLedgerExists: boolean;
+  /** BC-ELIG-01: users/{uid}.eligibilityFacts as stored. */
+  readonly eligibilityFacts?: unknown;
+  /** BC-ELIG-01: any users/{uid}/memberships edge that is not ACTIVE. */
+  readonly endedMembership?: boolean;
   /** Ascending by familyId (UTF-16 code units). */
   readonly entries: readonly StoredEntry[];
 }
@@ -169,6 +180,16 @@ export function buildSession(stored: StoredSession, nowMillis: number): SessionB
   return {
     ok: true,
     events,
-    data: { ownedFamilyId, joinedFamilies, trialEligible: !stored.trialLedgerExists, selectedFamilySuggestion },
+    data: (() => {
+      const elig = sessionEligibility(stored.trialLedgerExists, factsOf(stored.eligibilityFacts as Record<string, unknown> | undefined));
+      return {
+        ownedFamilyId,
+        joinedFamilies,
+        trialEligible: elig.eligible,
+        selectedFamilySuggestion,
+        eligibility: { trial: elig.eligible ? ("ELIGIBLE" as const) : ("INELIGIBLE" as const), reason: elig.reason },
+        endedMembership: stored.endedMembership === true,
+      };
+    })(),
   };
 }

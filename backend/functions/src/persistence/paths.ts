@@ -8,6 +8,9 @@ export const paths = {
   userMemberships: (uid: string) => `users/${uid}/memberships`,
   userMembership: (uid: string, familyId: string) => `users/${uid}/memberships/${familyId}`,
   trialLedger: (uid: string) => `trialLedger/${uid}`,
+  /** BC-ELIG-01: email-derived eligibility record (server-only; no uid or email stored). */
+  trialEligibilityCollection: "trialEligibility",
+  trialEligibility: (recordId: string) => `trialEligibility/${recordId}`,
   idempotency: (key: string) => `idempotency/${key}`,
   familiesCollection: "families",
   familyMembers: (familyId: string) => `families/${familyId}/members`,

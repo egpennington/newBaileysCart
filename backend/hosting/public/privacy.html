@@ -28,6 +28,7 @@
   <li><strong>Shopping lists:</strong> the items you and your family add, edit, check off and delete.</li>
   <li><strong>Invitations:</strong> one-time invitation codes. A code expires after 48 hours or when it is used.</li>
   <li><strong>Trial:</strong> when your family's 21-day free trial started and ends.</li>
+  <li><strong>Trial eligibility:</strong> to offer the introductory free trial once per customer, we keep a record of whether an email address has already started a trial or joined a family. It holds a protected code made from your email address with a secret key, not the address itself, and the date. We use it only to decide trial eligibility.</li>
   <li><strong>App integrity:</strong> Google Play Integrity and Firebase App Check confirm that requests come from the genuine app on a genuine device. This uses technical device and app information, not your list content.</li>
   <li><strong>Service logs:</strong> when the app talks to our servers, Google Cloud records technical information, such as your IP address, the time and the outcome of each request. We use it only to run and secure the service.</li>
 </ul>
@@ -50,7 +51,11 @@
   <li><strong>If you own a family and delete your account (family deletion):</strong> only the owner can do this. The family is closed for everyone and its list is deleted, normally within 24 hours. Members keep their own accounts and can start or join another family.</li>
   <li><strong>After deletion:</strong> we keep a short-lived technical record, without your email or name, only until the cleanup has finished, so the deletion can complete even if something fails part-way.</li>
   <li><strong>Service logs:</strong> kept for up to 30 days, then deleted automatically.</li>
+  <li><strong>Trial eligibility:</strong> kept while your account exists and for 400 days after you delete it; it is then no longer used and is deleted soon after.</li>
 </ul>
+
+<h2>Free trial</h2>
+<p>A new customer can get one 21-day introductory free trial when they create their first family. You can't get another trial with the same email address, including after deleting and recreating your account within 400 days, and you can't get one if you have already joined someone else's family. Joining a family is always free. A different email address, or the same address more than 400 days after its account was deleted, may qualify for a new trial.</p>
 
 <h2>Your choices</h2>
 <p>Anyone who can sign in can delete their own account at any time in the app (Delete account: in Settings if you are in a family, otherwise on the screen you see after signing in). A family member can also leave a family in Settings. A family owner cannot leave their own family; deleting the owner's account closes the family. You can also ask us to delete your account without the app: see <a href="/delete-account">Delete your account and data</a>.</p>

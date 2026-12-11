@@ -83,6 +83,39 @@ const validateSchema = new Ajv2020({ strict: true, strictRequired: false, allErr
   A1_SESSION_DATA_SCHEMA,
 );
 
+/**
+ * BC-ELIG-01 (A3-PLAY ELIG amendment §4): two fields added to account.getSession data. The ratified
+ * A1 schema above stays byte-identical; these fields are set aside before A1 validation and checked
+ * against this schema. Real responses must carry them (assertSessionDataConformsToA1).
+ */
+export const ELIG_SESSION_FIELDS_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["eligibility", "endedMembership"],
+  properties: {
+    eligibility: {
+      type: "object",
+      additionalProperties: false,
+      required: ["trial", "reason"],
+      properties: { trial: { enum: ["ELIGIBLE", "INELIGIBLE"] }, reason: { enum: ["NONE", "PRIOR_TRIAL", "PRIOR_MEMBERSHIP"] } },
+    },
+    endedMembership: { type: "boolean" },
+  },
+} as const;
+const validateEligFields = new Ajv2020({ strict: true, allErrors: true }).compile(ELIG_SESSION_FIELDS_SCHEMA);
+const ELIG_KEYS = ["eligibility", "endedMembership"] as const;
+
+/** Split amended session data into the A1 part and the ELIG part (ELIG part null if none present). */
+function splitElig(data: unknown): { a1: unknown; elig: Record<string, unknown> | null } {
+  if (data === null || typeof data !== "object" || Array.isArray(data)) return { a1: data, elig: null };
+  const rec = data as Record<string, unknown>;
+  if (!ELIG_KEYS.some((k) => k in rec)) return { a1: data, elig: null };
+  const a1: Record<string, unknown> = {};
+  const elig: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(rec)) (ELIG_KEYS as readonly string[]).includes(k) ? (elig[k] = v) : (a1[k] = v);
+  return { a1, elig };
+}
+
 interface Entry {
   familyId: string;
   role: string;
@@ -93,6 +126,11 @@ interface Entry {
 
 /** Every A1 §A1.5 violation in `data`: schema errors first, then cross-entry prose rules. */
 export function sessionDataViolations(data: unknown, ownerStates: readonly string[] = SLICE1_LIFECYCLE_STATES): string[] {
+  const split = splitElig(data);
+  if (split.elig !== null && !validateEligFields(split.elig)) {
+    return (validateEligFields.errors ?? []).map((e) => `elig-schema: ${e.instancePath || "/"} ${e.message ?? ""} ${JSON.stringify(e.params)}`);
+  }
+  data = split.a1;
   if (!validateSchema(data)) {
     return (validateSchema.errors ?? []).map((e) => `schema: ${e.instancePath || "/"} ${e.message ?? ""} ${JSON.stringify(e.params)}`);
   }
@@ -125,6 +163,8 @@ export function sessionDataViolations(data: unknown, ownerStates: readonly strin
 
 export function assertSessionDataConformsToA1(data: unknown, ownerStates: readonly string[] = SLICE1_LIFECYCLE_STATES): void {
   const violations = sessionDataViolations(data, ownerStates);
+  // Real responses after BC-ELIG-01 must carry the amendment's fields.
+  if (splitElig(data).elig === null) violations.push("BC-ELIG-01 fields eligibility/endedMembership missing");
   assert.deepEqual(violations, [], `account.getSession data violates A1 v0.2 §A1.5:\n${violations.join("\n")}\n${JSON.stringify(data)}`);
 }
 

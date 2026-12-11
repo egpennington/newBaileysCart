@@ -2,6 +2,9 @@
  * D2: families.create against the Firestore emulator. ProofPoints PL-PP-WP03-15, -25 and
  * -30 (partial). Handlers are called directly with a FakeClock; transport is covered in e2e.
  */
+// BC-ELIG-01: these tests exercise the dormant reservation/billing machinery, so families.create runs in the
+// Billing-milestone mode (billingOffered: true). Production wiring never sets it: an ineligible create is
+// refused with SUBSCRIPTION_REQUIRED (test/emulator/eligibility.test.ts, PL-PP-WP03-73).
 import { strict as assert } from "node:assert";
 import { before, describe, test } from "node:test";
 import { Timestamp } from "firebase-admin/firestore";
@@ -23,7 +26,7 @@ before(clearFirestore);
 describe("families.create: trial path", () => {
   test("eligible verified UID: ACTIVE trial family, epoch 1, all records written", async () => {
     const clock = new FakeClock(T0);
-    const create = familiesCreateHandler({ db, clock });
+    const create = familiesCreateHandler({ db, billingOffered: true, clock });
     const uid = uniqueUid("trial");
     const opId = newOpId();
 
@@ -74,21 +77,21 @@ describe("families.create: trial path", () => {
   });
 
   test("displayName omitted: no displayName stored or returned", async () => {
-    const create = familiesCreateHandler({ db, clock: new FakeClock(T0) });
+    const create = familiesCreateHandler({ db, billingOffered: true, clock: new FakeClock(T0) });
     const res = await create(verified(uniqueUid("noname")), req(newOpId()));
     assert.equal("displayName" in res.data, false);
     assert.equal((await db.doc(`families/${res.data.familyId}`).get()).get("displayName"), undefined);
   });
 
   test("unverified email: EMAIL_VERIFICATION_REQUIRED and nothing written", async () => {
-    const create = familiesCreateHandler({ db, clock: new FakeClock(T0) });
+    const create = familiesCreateHandler({ db, billingOffered: true, clock: new FakeClock(T0) });
     const uid = uniqueUid("unverified");
     await expectDomainError(create({ uid, emailVerified: false }, req(newOpId())), "EMAIL_VERIFICATION_REQUIRED");
     assert.deepEqual(await docsForUid(uid), []);
   });
 
   test("invalid displayName: VALIDATION_FAILED and nothing written", async () => {
-    const create = familiesCreateHandler({ db, clock: new FakeClock(T0) });
+    const create = familiesCreateHandler({ db, billingOffered: true, clock: new FakeClock(T0) });
     const uid = uniqueUid("badname");
     await expectDomainError(create(verified(uid), req(newOpId(), { displayName: "a\nb" })), "VALIDATION_FAILED");
     assert.deepEqual(await docsForUid(uid), []);
@@ -97,7 +100,7 @@ describe("families.create: trial path", () => {
 
 describe("families.create: owner limit (D42) and reservation (D45, D46)", () => {
   test("second create with a new opId: OWNER_ALREADY_HAS_FAMILY, no new records", async () => {
-    const create = familiesCreateHandler({ db, clock: new FakeClock(T0) });
+    const create = familiesCreateHandler({ db, billingOffered: true, clock: new FakeClock(T0) });
     const uid = uniqueUid("limit");
     await create(verified(uid), req(newOpId()));
     const before = await docsForUid(uid);
@@ -107,7 +110,7 @@ describe("families.create: owner limit (D42) and reservation (D45, D46)", () => 
 
   test("trial already consumed: 24-hour UNENTITLED_AWAITING_PAYMENT reservation, ledger untouched", async () => {
     const clock = new FakeClock(T0);
-    const create = familiesCreateHandler({ db, clock });
+    const create = familiesCreateHandler({ db, billingOffered: true, clock });
     const uid = uniqueUid("reserve");
     const ledger = { consumedAt: Timestamp.fromMillis(T0 - 1000), familyId: "old-family", opId: newOpId() };
     await db.doc(`trialLedger/${uid}`).set(ledger);
@@ -131,7 +134,7 @@ describe("families.create: owner limit (D42) and reservation (D45, D46)", () => 
 
   test("PL-2 / PP-30 (partial): an expired, unreleased reservation still blocks create; trial stays consumed", async () => {
     const clock = new FakeClock(T0);
-    const create = familiesCreateHandler({ db, clock });
+    const create = familiesCreateHandler({ db, billingOffered: true, clock });
     const uid = uniqueUid("expired");
     await db.doc(`trialLedger/${uid}`).set({ consumedAt: Timestamp.fromMillis(T0), familyId: "x", opId: newOpId() });
     await create(verified(uid), req(newOpId()));
@@ -146,7 +149,7 @@ describe("families.create: owner limit (D42) and reservation (D45, D46)", () => 
 describe("families.create: idempotency (API §5; PP-25)", () => {
   test("same opId replay returns the identical response, including original timestamps, after 25 hours", async () => {
     const clock = new FakeClock(T0);
-    const create = familiesCreateHandler({ db, clock });
+    const create = familiesCreateHandler({ db, billingOffered: true, clock });
     const uid = uniqueUid("replay");
     await db.doc(`trialLedger/${uid}`).set({ consumedAt: Timestamp.fromMillis(T0), familyId: "x", opId: newOpId() });
     const opId = newOpId();
@@ -160,7 +163,7 @@ describe("families.create: idempotency (API §5; PP-25)", () => {
   });
 
   test("replay is order-insensitive to request keys", async () => {
-    const create = familiesCreateHandler({ db, clock: new FakeClock(T0) });
+    const create = familiesCreateHandler({ db, billingOffered: true, clock: new FakeClock(T0) });
     const uid = uniqueUid("keyorder");
     const opId = newOpId();
     const first = await create(verified(uid), { apiVersion: "v0.4", opId, payload: { displayName: "A" } });
@@ -173,7 +176,7 @@ describe("families.create: idempotency (API §5; PP-25)", () => {
     ["displayName changed", { displayName: "Kim " }],
   ] as const) {
     test(`same opId with ${name}: IDEMPOTENCY_KEY_REUSED, nothing written`, async () => {
-      const create = familiesCreateHandler({ db, clock: new FakeClock(T0) });
+      const create = familiesCreateHandler({ db, billingOffered: true, clock: new FakeClock(T0) });
       const uid = uniqueUid("reuse");
       const opId = newOpId();
       await create(verified(uid), req(opId, name === "displayName added" ? {} : { displayName: "Kim" }));
@@ -185,7 +188,7 @@ describe("families.create: idempotency (API §5; PP-25)", () => {
 
   test("rejected while unverified, then verified: the same opId commits once and then replays (A1 §A1.4; R-1 case 3; T-GAP-4)", async () => {
     const clock = new FakeClock(T0);
-    const create = familiesCreateHandler({ db, clock });
+    const create = familiesCreateHandler({ db, billingOffered: true, clock });
     const uid = uniqueUid("verify-later");
     const request = req(newOpId(), { displayName: "Later" });
 
@@ -207,7 +210,7 @@ describe("families.create: idempotency (API §5; PP-25)", () => {
   });
 
   test("a committed opId is not replayed once the caller's email is no longer verified (R-1 case 2; T-GAP-10)", async () => {
-    const create = familiesCreateHandler({ db, clock: new FakeClock(T0) });
+    const create = familiesCreateHandler({ db, billingOffered: true, clock: new FakeClock(T0) });
     const uid = uniqueUid("unverified-later");
     const request = req(newOpId());
     const committed = await create(verified(uid), request);
@@ -220,7 +223,7 @@ describe("families.create: idempotency (API §5; PP-25)", () => {
   });
 
   test("same opId from a different user is a separate operation", async () => {
-    const create = familiesCreateHandler({ db, clock: new FakeClock(T0) });
+    const create = familiesCreateHandler({ db, billingOffered: true, clock: new FakeClock(T0) });
     const opId = newOpId();
     const a = await create(verified(uniqueUid("a")), req(opId));
     const b = await create(verified(uniqueUid("b")), req(opId));
@@ -235,7 +238,7 @@ describe("families.create: atomic rollback (membership and reverse index)", () =
       const uid = uniqueUid(`rollback-${failAt}`);
       const opId = newOpId();
       const failing = familiesCreateHandler({
-        db,
+        db, billingOffered: true,
         clock: new FakeClock(T0),
         beforeWrite: (step) => {
           if (step === failAt) throw new Error(`injected failure at ${step}`);
@@ -244,7 +247,7 @@ describe("families.create: atomic rollback (membership and reverse index)", () =
       await assert.rejects(failing(verified(uid), req(opId)), /injected failure/);
       assert.deepEqual(await docsForUid(uid), []);
 
-      const res = await familiesCreateHandler({ db, clock: new FakeClock(T0) })(verified(uid), req(opId));
+      const res = await familiesCreateHandler({ db, billingOffered: true, clock: new FakeClock(T0) })(verified(uid), req(opId));
       assert.equal(res.data.lifecycleState, "ACTIVE");
       const paths = await docsForUid(uid);
       assert.ok(paths.includes(`families/${res.data.familyId}/members/${uid}`));
@@ -255,7 +258,7 @@ describe("families.create: atomic rollback (membership and reverse index)", () =
 
 describe(`families.create: concurrency stress (${STRESS_ITERATIONS} iterations x ${PARALLEL} parallel; PP-15, PP-25)`, () => {
   test("distinct opIds: exactly one family and one trial claim per UID", async () => {
-    const create = familiesCreateHandler({ db, clock: new FakeClock(T0) });
+    const create = familiesCreateHandler({ db, billingOffered: true, clock: new FakeClock(T0) });
     for (let i = 0; i < STRESS_ITERATIONS; i++) {
       const uid = uniqueUid(`race-${i}`);
       const results = await Promise.allSettled(Array.from({ length: PARALLEL }, () => create(verified(uid), req(newOpId()))));
@@ -274,7 +277,7 @@ describe(`families.create: concurrency stress (${STRESS_ITERATIONS} iterations x
   });
 
   test("identical opId: every caller gets the same committed response, one family", async () => {
-    const create = familiesCreateHandler({ db, clock: new FakeClock(T0) });
+    const create = familiesCreateHandler({ db, billingOffered: true, clock: new FakeClock(T0) });
     for (let i = 0; i < STRESS_ITERATIONS; i++) {
       const uid = uniqueUid(`same-${i}`);
       const opId = newOpId();
@@ -286,7 +289,7 @@ describe(`families.create: concurrency stress (${STRESS_ITERATIONS} iterations x
   });
 
   test("trial consumed, distinct opIds: exactly one reservation per UID", async () => {
-    const create = familiesCreateHandler({ db, clock: new FakeClock(T0) });
+    const create = familiesCreateHandler({ db, billingOffered: true, clock: new FakeClock(T0) });
     for (let i = 0; i < STRESS_ITERATIONS; i++) {
       const uid = uniqueUid(`race-res-${i}`);
       await db.doc(`trialLedger/${uid}`).set({ consumedAt: Timestamp.fromMillis(T0), familyId: "x", opId: newOpId() });

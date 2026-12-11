@@ -36,6 +36,7 @@ import type { AccountAuthPort, DeletionStep } from "../persistence/accountDeleti
 import { deletionRecordRef, pendingRecordDoc } from "../persistence/accountDeletion.js";
 import { caseFrom, familyLifecycleFrom, localBillingFrom, sameBilling, writeReleaseMilestone } from "../persistence/lifecycleStore.js";
 import type { FamilyLifecycle, LocalBilling } from "../persistence/lifecycleStore.js";
+import { loadEligibility } from "../persistence/eligibility.js";
 import { paths } from "../persistence/paths.js";
 import { processAccountDeletion } from "../workers/deletionWorkers.js";
 import type { WorkLog } from "../workers/deletionWorkers.js";
@@ -61,7 +62,7 @@ export interface AccountDeleteDeps {
 const CLOSABLE = new Set(["ACTIVE", "UNENTITLED_AWAITING_PAYMENT"]);
 
 /** Close (zero liability only) and waive: the closure case as it is after the waiver. */
-function closedAndWaived(family: FamilyLifecycle, caseId: string, nowMillis: number): ClosureCase {
+export function closedAndWaived(family: FamilyLifecycle, caseId: string, nowMillis: number): ClosureCase {
   const outcome = decideCloseOutcome("ZERO_VERIFIED", nowMillis);
   return {
     caseId,
@@ -148,6 +149,8 @@ export function accountDeleteHandler(deps: AccountDeleteDeps) {
           const caseSnap = family.closureCaseId !== null && !CLOSABLE.has(family.lifecycleState) ? await tx.get(db.doc(paths.closureCase(family.closureCaseId))) : undefined;
           ownedFacts = { family, billing: localBillingFrom(billingSnap), closure: caseSnap === undefined ? null : caseFrom(caseSnap) };
         }
+        // BC-ELIG-01: this account's holds on its bound eligibility records (no key needed).
+        const eligibility = await loadEligibility(tx, db, null, actor.uid, null, user, deps.clock.nowMillis());
         const nowMillis = deps.clock.nowMillis();
         const now = Timestamp.fromMillis(nowMillis);
         const userData = { ...(user?.exists ? user.data() : {}), accountDeletionRequestedAt: now };
@@ -196,6 +199,9 @@ export function accountDeleteHandler(deps: AccountDeleteDeps) {
         });
         if (release !== null) release();
         else tx.set(db.doc(paths.user(actor.uid)), userData);
+        // D-E2: release only this account's tokens; a record with no holder left expires in 400 days.
+        eligibility.releaseAll();
+        eligibility.writeRecords(tx, db);
         tx.create(recordRef, pendingRecordDoc(actor.uid, edges.map((e) => e.id), owned, nowMillis));
       },
       { maxAttempts: MAX_TRANSACTION_ATTEMPTS },

@@ -2,6 +2,11 @@
  * families.create (API v0.4 §4). Precedence: authentication (adapter) -> request validation
  * -> verified email -> [transaction: idempotency replay/reuse -> owner limit -> trial or
  * reservation]. All records are written in one Firestore transaction.
+ *
+ * BC-ELIG-01 (A3-PLAY ELIG amendment): the trial needs eligibility (no account-level fact, no ledger,
+ * no counting email record); a trial create records TRIAL_CONSUMED. An ineligible caller while billing
+ * is not offered (every hosted family today) is refused with SUBSCRIPTION_REQUIRED and NOTHING is
+ * written (D-Y2; fixes G-02: no more unpayable reservations).
  */
 import { Timestamp } from "firebase-admin/firestore";
 import { notOfferedBillingRecord } from "../billing/notOfferedProvider.js";
@@ -17,6 +22,8 @@ import type { LifecycleState } from "../domain/family.js";
 import { IDEMPOTENCY_RETENTION_MS, idempotencyKey, requestHash } from "../persistence/idempotency.js";
 import { SCHEMA_VERSION, paths } from "../persistence/paths.js";
 import { assertAccountNotDeleted } from "../persistence/accountDeletion.js";
+import { loadEligibility, loadKeys, verifiedEmailOf } from "../persistence/eligibility.js";
+import type { EligibilityDeps } from "../persistence/eligibility.js";
 
 export const COMMAND = "families.create";
 const MAX_TRANSACTION_ATTEMPTS = 10;
@@ -50,12 +57,20 @@ export type CreateWriteStep =
   | "userOwnerClaim"
   | "reverseMembership"
   | "trialLedger"
+  | "eligibility"
   | "idempotency";
 
 export interface CreateDeps {
   readonly db: Firestore;
   readonly clock: Clock;
   readonly beforeWrite?: (step: CreateWriteStep) => void;
+  /**
+   * BC-ELIG-01: keys and the Auth record reader. Production wiring (index.ts) always provides it
+   * (FORGE self-test); without it only account-level facts and the ledger are considered.
+   */
+  readonly eligibility?: EligibilityDeps;
+  /** Billing purchase flow available (Billing milestone). Default false: an ineligible create is refused. */
+  readonly billingOffered?: boolean;
 }
 
 export function familiesCreateHandler(deps: CreateDeps) {
@@ -68,6 +83,8 @@ export function familiesCreateHandler(deps: CreateDeps) {
     const idemRef = db.doc(paths.idempotency(idempotencyKey(actor.uid, request.opId)));
     const userRef = db.doc(paths.user(actor.uid));
     const ledgerRef = db.doc(paths.trialLedger(actor.uid));
+    const ring = deps.eligibility ? loadKeys(deps.eligibility) : null;
+    const email = deps.eligibility ? await verifiedEmailOf(deps.eligibility, actor.uid) : null;
 
     return db.runTransaction(
       async (tx: Transaction) => {
@@ -82,12 +99,18 @@ export function familiesCreateHandler(deps: CreateDeps) {
         }
 
         const nowMillis = deps.clock.nowMillis();
+        const eligibility = await loadEligibility(tx, db, ring, actor.uid, email, user, nowMillis);
+        const decision = eligibility.decide(ledger?.exists === true);
         const outcome = decideCreate({
           emailVerified: actor.emailVerified,
           ownedFamilyId: (user?.get("ownedFamilyId") as string | undefined) ?? null,
-          trialConsumed: ledger?.exists === true,
+          trialConsumed: !decision.eligible,
           nowMillis,
         });
+        // D-Y2 / E-6: no purchase flow exists, so an ineligible create is refused before any write.
+        if (outcome.kind === "RESERVATION" && deps.billingOffered !== true) throw new DomainError("SUBSCRIPTION_REQUIRED");
+        if (outcome.kind === "TRIAL") eligibility.recordFact("trialConsumed");
+        else eligibility.adoptCounting();
 
         const familyRef = db.collection(paths.familiesCollection).doc();
         const familyId = familyRef.id;
@@ -146,6 +169,7 @@ export function familiesCreateHandler(deps: CreateDeps) {
         });
         write("userOwnerClaim", userRef, {
           ...(user?.exists ? user.data() : {}),
+          ...eligibility.userFields(),
           ownedFamilyId: familyId,
           ownerClaimedAt: now,
           schemaVersion: SCHEMA_VERSION,
@@ -158,6 +182,8 @@ export function familiesCreateHandler(deps: CreateDeps) {
         if (outcome.kind === "TRIAL") {
           write("trialLedger", ledgerRef, { consumedAt: now, familyId, opId: request.opId });
         }
+        deps.beforeWrite?.("eligibility");
+        eligibility.writeRecords(tx, db);
         write("idempotency", idemRef, {
           actorUid: actor.uid,
           opId: request.opId,

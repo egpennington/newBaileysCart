@@ -89,7 +89,7 @@ after(async () => {
 });
 
 describe("Slice 3 lifecycle over the callable wire (D3 local)", () => {
-  test("close -> status -> restore -> stale epoch -> re-close -> waive -> new reservation", async () => {
+  test("close -> status -> restore -> stale epoch -> re-close -> waive -> next create refused (BC-ELIG-01)", async () => {
     const owner = await signUp("lc-owner");
     const familyId = await newFamily();
 
@@ -128,8 +128,10 @@ describe("Slice 3 lifecycle over the callable wire (D3 local)", () => {
     const restoreOp = newOpId();
     rejected(await call("familiesRestore", { apiVersion: "v0.4", opId: restoreOp, familyId, familyEpoch: 2 }), "failed-precondition", "RECOVERY_ALREADY_WAIVED", restoreOp);
 
-    const next = committed(await call("familiesCreate", { apiVersion: "v0.4", opId: newOpId(), payload: {} }));
-    assert.equal(next["lifecycleState"], "UNENTITLED_AWAITING_PAYMENT", "trial stays consumed after release");
+    // BC-ELIG-01 (D-Y2): the trial stays consumed after release, and with no billing offered the next
+    // create is refused and writes nothing (it used to leave an unpayable reservation: G-02).
+    const nextOp = newOpId();
+    rejected(await call("familiesCreate", { apiVersion: "v0.4", opId: nextOp, payload: {} }), "failed-precondition", "SUBSCRIPTION_REQUIRED", nextOp);
   });
 
   test("paid family: pending cancellation, restore refused, waiver intent only", async () => {
