@@ -33,18 +33,14 @@ class CallableBackend(context: Context, private val callbacks: Executor) : Famil
     private val auth = FirebaseAuth.getInstance(app)
 
     override fun getSession(done: (CallResult<List<SessionFamily>>) -> Unit) =
-        call("accountGetSession", mapOf("apiVersion" to API_VERSION), done) { data ->
-            (data["joinedFamilies"] as? List<*>).orEmpty().mapNotNull { f ->
-                val m = f as? Map<*, *> ?: return@mapNotNull null
-                val id = m["familyId"] as? String ?: return@mapNotNull null
-                SessionFamily(
-                    familyId = id,
-                    role = m["role"] as? String ?: "",
-                    accessMode = m["accessMode"] as? String ?: "NONE",
-                    displayName = m["displayName"] as? String,
-                    trialEndsAtMillis = (m["trialEndsAt"] as? String)?.let(::instantMillis),
-                )
-            }
+        call("accountGetSession", mapOf("apiVersion" to API_VERSION), done) { data -> parseSession(data).families }
+
+    override fun getSessionInfo(done: (CallResult<SessionInfo>) -> Unit) =
+        call("accountGetSession", mapOf("apiVersion" to API_VERSION), done) { data -> parseSession(data) }
+
+    override fun confirmEmail(opId: String, done: (CallResult<Int>) -> Unit) =
+        call("accountConfirmEmail", mapOf("apiVersion" to API_VERSION, "opId" to opId), done) { data ->
+            (data["bound"] as? Number)?.toInt() ?: 0
         }
 
     override fun createFamily(opId: String, displayName: String?, done: (CallResult<FamilyRef>) -> Unit) =
@@ -329,4 +325,27 @@ internal fun instantMillis(text: String): Long? = try {
     java.time.Instant.parse(text).toEpochMilli()
 } catch (_: java.time.format.DateTimeParseException) {
     null
+}
+
+/** BC-ELIG-01: `account.getSession` data → families and account status (pure; JVM-tested). */
+internal fun parseSession(data: Map<*, *>): SessionInfo {
+    val families = (data["joinedFamilies"] as? List<*>).orEmpty().mapNotNull { f ->
+        val m = f as? Map<*, *> ?: return@mapNotNull null
+        val id = m["familyId"] as? String ?: return@mapNotNull null
+        SessionFamily(
+            familyId = id,
+            role = m["role"] as? String ?: "",
+            accessMode = m["accessMode"] as? String ?: "NONE",
+            displayName = m["displayName"] as? String,
+            trialEndsAtMillis = (m["trialEndsAt"] as? String)?.let(::instantMillis),
+        )
+    }
+    val elig = data["eligibility"] as? Map<*, *>
+    val ended = data["endedMembership"] as? Boolean
+    val status = if (elig == null || ended == null) {
+        null
+    } else {
+        AccountStatus(trialEligible = elig["trial"] == "ELIGIBLE", reason = elig["reason"] as? String ?: "NONE", endedMembership = ended)
+    }
+    return SessionInfo(families, status)
 }

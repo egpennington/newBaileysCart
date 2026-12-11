@@ -15,6 +15,8 @@
  * only here (and listMeta by families.restore), always in the same transaction as the change.
  * Authoritative `items/{itemId}` documents keep tombstones and stay server-only.
  */
+import { loadEligibility, loadKeys, verifiedEmailOf } from "../persistence/eligibility.js";
+import type { EligibilityDeps } from "../persistence/eligibility.js";
 import { createHash, randomBytes } from "node:crypto";
 import { Timestamp } from "firebase-admin/firestore";
 import type { DocumentReference, DocumentSnapshot, Firestore, Transaction } from "firebase-admin/firestore";
@@ -45,6 +47,11 @@ import { MAX_TRANSACTION_ATTEMPTS } from "./lifecycleCommon.js";
 export interface SyncDeps {
   readonly db: Firestore;
   readonly clock: Clock;
+  /**
+   * BC-ELIG-01: keys and the Auth record reader for invites.accept (MEMBERSHIP_ACCEPTED). Production
+   * wiring (index.ts) always provides it (FORGE self-test); without it only account facts are written.
+   */
+  readonly eligibility?: EligibilityDeps;
 }
 
 /**
@@ -400,6 +407,8 @@ export function invitesAcceptHandler(deps: SyncDeps) {
     const db = deps.db;
     const idemRef = db.doc(paths.idempotency(idempotencyKey(actor.uid, request.opId)));
     const inviteRef = db.doc(paths.invite(inviteCodeHash(request.code)));
+    const ring = deps.eligibility ? loadKeys(deps.eligibility) : null;
+    const email = deps.eligibility ? await verifiedEmailOf(deps.eligibility, actor.uid) : null;
 
     return db.runTransaction(
       async (tx) => {
@@ -431,6 +440,10 @@ export function invitesAcceptHandler(deps: SyncDeps) {
         if (family.ownerUid === actor.uid || member?.get("state") === "ACTIVE") throw new DomainError("ALREADY_MEMBER");
         const members = await tx.get(db.collection(paths.familyMembers(familyId)));
         if (members.docs.filter((m) => m.get("state") === "ACTIVE").length >= FAMILY_MEMBER_CAPACITY) throw new DomainError("FAMILY_FULL");
+        // BC-ELIG-01 (D-E3): a committed acceptance ends introductory-trial eligibility.
+        const userRef = db.doc(paths.user(actor.uid));
+        const userSnap = await tx.get(userRef);
+        const eligibility = await loadEligibility(tx, db, ring, actor.uid, email, userSnap, nowMillis);
 
         const now = Timestamp.fromMillis(nowMillis);
         const response = successEnvelope(request.opId, toRfc3339(nowMillis), {
@@ -442,6 +455,10 @@ export function invitesAcceptHandler(deps: SyncDeps) {
         tx.set(memberRef, edge);
         tx.set(db.doc(paths.userMembership(actor.uid, familyId)), edge);
         tx.update(inviteRef, { consumedBy: actor.uid, consumedAt: now });
+        eligibility.adoptCounting();
+        eligibility.recordFact("membershipAccepted");
+        eligibility.writeRecords(tx, db);
+        if (eligibility.hasUserChanges()) tx.set(userRef, eligibility.userFields(), { merge: true });
         if (!listMeta?.exists || listMeta.get("familyEpoch") !== family.familyEpoch) {
           tx.set(db.doc(paths.familyListMeta(familyId)), { familyEpoch: family.familyEpoch });
         }

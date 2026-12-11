@@ -2,6 +2,9 @@
  * Shared fixtures for the Slice 3 lifecycle D2 tests (emulator only). Families are created through
  * the real families.create handler so every Slice 1/2 invariant holds before a lifecycle command runs.
  */
+// BC-ELIG-01: these tests exercise the dormant reservation/billing machinery, so families.create runs in the
+// Billing-milestone mode (billingOffered: true). Production wiring never sets it: an ineligible create is
+// refused with SUBSCRIPTION_REQUIRED (test/emulator/eligibility.test.ts, PL-PP-WP03-73).
 import { strict as assert } from "node:assert";
 import { Timestamp } from "firebase-admin/firestore";
 import { FakeBillingProvider } from "../../src/billing/fakeProvider.js";
@@ -32,7 +35,7 @@ export class World {
     return { db, clock: this.clock, provider: this.provider, ...(hook ? { afterLiabilityCheck: hook } : {}) };
   }
   get create() {
-    return familiesCreateHandler({ db, clock: this.clock });
+    return familiesCreateHandler({ db, billingOffered: true, clock: this.clock });
   }
   get close() {
     return familiesCloseHandler(this.deps);

@@ -345,8 +345,11 @@ export interface ReleaseWrite {
   /** users/{ownerUid} as read in this transaction; it must name this family (checked by decideRelease). */
   readonly userData: Readonly<Record<string, unknown>>;
   readonly nowMillis: number;
-  /** "WAIVER" or "DEADLINE", for the audit record; "ACCOUNT_DELETION" for an owner's account.delete (R2). */
-  readonly trigger: "WAIVER" | "DEADLINE" | "ACCOUNT_DELETION";
+  /**
+   * "WAIVER" or "DEADLINE", for the audit record; "ACCOUNT_DELETION" for an owner's account.delete (R2);
+   * "RESERVATION_VOID_NOT_OFFERED" for BC-ELIG-01 G-02 recovery (D-G02-1, narrow PL-2 amendment).
+   */
+  readonly trigger: "WAIVER" | "DEADLINE" | "ACCOUNT_DELETION" | "RESERVATION_VOID_NOT_OFFERED";
   /**
    * R2 account.delete closes and releases in ONE transaction, so it writes each document once:
    * extra fields for the family update (closure fields) and for the closure-case write.

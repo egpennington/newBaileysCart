@@ -1,0 +1,26 @@
+# New in BC-ELIG-01 (PL implementation authorization 2026-12-10; register v1.29; architecture document 14).
+id: PL-PP-WP03-81
+name: "Key rotation: lookups under every live key; migration on touch and bulk migration of active accounts to the primary key; a deleted account's record stays on its key; retirement refused while any record uses the key"
+feature: "persistence/eligibility.ts (migrateToPrimary, migrateAccountToPrimary, eligibilityKeyInUse)"
+suite: PS-BUILD-SUPPLY-CHAIN
+risk: high
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "BC-ELIG-01 (local emulators and FORGE; nothing deployed)"
+slice_coverage: "PARTIAL. Emulator and FORGE evidence; hosted behaviour (real Secret Manager keys, scheduling, two physical phones) stays in R4c"
+preconditions:
+  - "BC-ELIG-01 tree"
+steps:
+  - "emulator eligibility.test.ts; FORGE self-test"
+  - "Negative controls NC-230, NC-231"
+expected:
+  - "Every check passes; each negative control is caught, its file restored and confirmed by SHA-256, with the full log kept"
+evidence:
+  - "C:/dev/bc-elig-01-evidence/"
+depths:
+  D1: "PASS: backend unit 447/447 (backend/unit-run5.log) (keys)"
+  D2: "PASS: eligibility emulator suite 24/24 (backend/emulator-eligibility-run4.log); full emulator regression 536/536 on the finished code (backend/emulator-full-run3.log; earlier run2 535/535 before the detector additions); negative controls CAUGHT and restored by SHA-256 (nc/NC_SUMMARY.md)"
+  D3: "PENDING (FORGE)"
+  D4: "NOT_RUN (GAI)"
+status: "PARTIAL: local D1/D2 PASS (2026-12-11); D3 FORGE and D4 GAI pending; hosted and physical-device parts stay in R4c (PL-PP-WP03-77)"

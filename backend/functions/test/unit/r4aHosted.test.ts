@@ -107,8 +107,10 @@ describe("function deployment options (NC-171 detector)", () => {
 
   test("every callable still uses the App Check options (R1a)", () => {
     const calls = src.match(/onCall\(([A-Z_]+),/g) ?? [];
-    assert.equal(calls.length, 19, "19 callables at R4a");
-    assert.ok(calls.every((c) => c === "onCall(CALLABLE,"), JSON.stringify(calls));
+    assert.equal(calls.length, 20, "19 callables at R4a + account.confirmEmail (BC-ELIG-01)");
+    // BC-ELIG-01: the eligibility callables use ELIG_CALLABLE = CALLABLE plus their key secrets.
+    assert.ok(calls.every((c) => c === "onCall(CALLABLE," || c === "onCall(ELIG_CALLABLE,"), JSON.stringify(calls));
+    assert.match(src, /const ELIG_CALLABLE = DEMO_EMULATOR \? CALLABLE : \{ \.\.\.CALLABLE, secrets: ELIGIBILITY_SECRETS \};/);
     assert.equal((src.match(/onCall\(/g) ?? []).length, calls.length);
   });
 });

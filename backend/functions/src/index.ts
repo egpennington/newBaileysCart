@@ -24,6 +24,7 @@ import { getFirestore } from "firebase-admin/firestore";
 import { setGlobalOptions } from "firebase-functions/v2";
 import { onCall } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
+import { defineSecret } from "firebase-functions/params";
 import { HOSTED_REGION } from "./hostedProject.js";
 import { runDeletionTick, runLifecycleTick } from "./workers/scheduledWork.js";
 import type { BillingProvider } from "./billing/provider.js";
@@ -53,6 +54,10 @@ import {
   itemsUndoDeleteHandler,
 } from "./commands/familySync.js";
 import { systemClock } from "./domain/clock.js";
+import { accountConfirmEmailHandler } from "./commands/accountConfirmEmail.js";
+import { ELIGIBILITY_KEYRING_CONFIG, emulatorKeyRing, keyRingFromSecrets } from "./eligibility/keys.js";
+import { firebaseEligibilityAuthPort } from "./persistence/eligibility.js";
+import type { EligibilityDeps } from "./persistence/eligibility.js";
 
 // R4a (PL P2, P3): one region for every function, and an instance cap so a fault or abuse cannot
 // scale without bound (cost control; Google budgets alert but do not cap). Before any definition.
@@ -66,7 +71,21 @@ const provider: BillingProvider = selectBillingProvider(process.env, db);
 const CALLABLE = callableOptions(process.env);
 const deps = { db, clock: systemClock, provider };
 
-const createFamily = familiesCreateHandler({ db, clock: systemClock });
+// BC-ELIG-01 (architecture document 14 §2): every live eligibility key is its own Secret Manager
+// secret, bound ONLY to the eligibility functions (ELIG_CALLABLE) and only outside the demo emulator.
+// In the Functions emulator with a `demo-` project, a deterministic test key replaces Secret Manager.
+const DEMO_EMULATOR = process.env["FUNCTIONS_EMULATOR"] === "true" && (process.env["GCLOUD_PROJECT"] ?? "").startsWith("demo-");
+export const ELIGIBILITY_SECRETS = ELIGIBILITY_KEYRING_CONFIG.keys.map((k) => defineSecret(k.secret));
+const ELIG_CALLABLE = DEMO_EMULATOR ? CALLABLE : { ...CALLABLE, secrets: ELIGIBILITY_SECRETS };
+const eligibility: EligibilityDeps = {
+  keys: () =>
+    DEMO_EMULATOR
+      ? emulatorKeyRing(process.env["GCLOUD_PROJECT"] ?? "")
+      : keyRingFromSecrets((name) => ELIGIBILITY_SECRETS.find((s) => s.name === name)?.value() ?? ""),
+  auth: firebaseEligibilityAuthPort(getAuth()),
+};
+
+const createFamily = familiesCreateHandler({ db, clock: systemClock, eligibility });
 const getSession = accountGetSessionHandler({ db, clock: systemClock });
 const closeFamily = familiesCloseHandler(deps);
 const getClosureStatus = familiesGetClosureStatusHandler(deps);
@@ -74,7 +93,7 @@ const restoreFamily = familiesRestoreHandler(deps);
 const waiveRecovery = familiesWaiveRecoveryHandler(deps);
 const prepareConfirmation = familiesPrepareLifecycleConfirmationHandler({ ...deps, env: process.env });
 
-export const familiesCreate = onCall(CALLABLE, (request) =>
+export const familiesCreate = onCall(ELIG_CALLABLE, (request) =>
   runCallable("families.create", request, createFamily),
 );
 
@@ -106,14 +125,18 @@ export const familiesPrepareLifecycleConfirmation = onCall(CALLABLE, (request) =
 // Not deployed. Clients read the shared list through the listItems/listMeta rules in firestore.rules.
 const syncDeps = { db, clock: systemClock };
 const createInvite = invitesCreateHandler(syncDeps);
-const acceptInvite = invitesAcceptHandler(syncDeps);
+const acceptInvite = invitesAcceptHandler({ ...syncDeps, eligibility });
 const addItem = itemsAddHandler(syncDeps);
 const editItem = itemsEditHandler(syncDeps);
 const deleteItem = itemsDeleteHandler(syncDeps);
 const undoDeleteItem = itemsUndoDeleteHandler(syncDeps);
 
 export const invitesCreate = onCall(CALLABLE, (request) => runCallable("invites.create", request, createInvite));
-export const invitesAccept = onCall(CALLABLE, (request) => runCallable("invites.accept", request, acceptInvite));
+export const invitesAccept = onCall(ELIG_CALLABLE, (request) => runCallable("invites.accept", request, acceptInvite));
+
+// BC-ELIG-01 account.confirmEmail: binds eligibility using an already verified email (D-NAME-1).
+const confirmEmail = accountConfirmEmailHandler({ db, clock: systemClock, eligibility });
+export const accountConfirmEmail = onCall(ELIG_CALLABLE, (request) => runCallable("account.confirmEmail", request, confirmEmail));
 export const itemsAdd = onCall(CALLABLE, (request) => runCallable("items.add", request, addItem));
 export const itemsEdit = onCall(CALLABLE, (request) => runCallable("items.edit", request, editItem));
 export const itemsDelete = onCall(CALLABLE, (request) => runCallable("items.delete", request, deleteItem));

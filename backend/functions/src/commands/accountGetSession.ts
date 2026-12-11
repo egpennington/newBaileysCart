@@ -68,7 +68,14 @@ export function accountGetSessionHandler(deps: SessionDeps) {
         });
 
         const built = buildSession(
-          { uid: actor.uid, ownedFamilyId: user?.get("ownedFamilyId"), trialLedgerExists: ledger?.exists === true, entries },
+          {
+            uid: actor.uid,
+            ownedFamilyId: user?.get("ownedFamilyId"),
+            trialLedgerExists: ledger?.exists === true,
+            eligibilityFacts: user?.get("eligibilityFacts"),
+            endedMembership: edges.docs.some((d) => d.get("state") !== "ACTIVE"),
+            entries,
+          },
           nowMillis,
         );
         return { built, nowMillis };

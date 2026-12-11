@@ -34,3 +34,7 @@ scope_note_bc_play_ready_r4b: "BC-PLAY-READY-01 R4b (PL-authorized 2026-12-08/09
 proofpoints_in_bc_play_ready_r4b:
   - PL-PP-WP03-68 (partial)
   - PL-PP-WP03-69 (partial)
+scope_note_bc_elig_01: "BC-ELIG-01 (PL implementation authorization 2026-12-10; register v1.29): trial eligibility, keys, G-02 recovery, Operation Yukon conversion. Emulator and FORGE evidence; hosted and physical-phone parts deferred to R4c."
+proofpoints_in_bc_elig_01:
+  - PL-PP-WP03-74 (partial)
+  - PL-PP-WP03-81 (partial)

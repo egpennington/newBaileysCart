@@ -79,6 +79,8 @@ describe("buildSession: consistent Slice 1 data is unchanged", () => {
       ],
       trialEligible: false,
       selectedFamilySuggestion: OWNED,
+      eligibility: { trial: "INELIGIBLE", reason: "PRIOR_TRIAL" },
+      endedMembership: false,
     });
   });
   test("unpaid reservation owner: NONE, no suggestion", () => {
@@ -90,7 +92,14 @@ describe("buildSession: consistent Slice 1 data is unchanged", () => {
   test("new user: no claim, no entries", () => {
     for (const claim of [undefined, null]) {
       const { data } = ok({ uid: UID, ownedFamilyId: claim, trialLedgerExists: false, entries: [] });
-      assert.deepEqual(data, { ownedFamilyId: null, joinedFamilies: [], trialEligible: true, selectedFamilySuggestion: null });
+      assert.deepEqual(data, {
+        ownedFamilyId: null,
+        joinedFamilies: [],
+        trialEligible: true,
+        selectedFamilySuggestion: null,
+        eligibility: { trial: "ELIGIBLE", reason: "NONE" },
+        endedMembership: false,
+      });
     }
   });
   test("ACTIVE owner with no trial end: NONE as A1 §A1.5 defines, not an integrity failure", () => {

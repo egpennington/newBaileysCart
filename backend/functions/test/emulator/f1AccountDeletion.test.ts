@@ -27,7 +27,6 @@ import { familiesPrepareLifecycleConfirmationHandler } from "../../src/commands/
 import { invitesAcceptHandler, invitesCreateHandler, itemsAddHandler } from "../../src/commands/familySync.js";
 import { membersListHandler } from "../../src/commands/membersList.js";
 import { membersRemoveHandler } from "../../src/commands/membersRemove.js";
-import { TRIAL_DURATION_MS } from "../../src/domain/family.js";
 import { deletionRecordId, firebaseAuthPort, remainingReferences } from "../../src/persistence/accountDeletion.js";
 import { runPurgeWork } from "../../src/workers/deletionWorkers.js";
 import { DEMO_ENV } from "../support/lifecycle.js";
@@ -210,29 +209,26 @@ describe("F-1 rules 2 and 3: an owner's deletion closes the family; members keep
   });
 });
 
-describe("F-1 rule 4: former members start or join another family under unchanged trial rules", () => {
-  test("after Mom's deletion: Joe creates a family with a fresh 21-day trial; Ann (trial used) gets no new trial; Joe can join H", async () => {
+describe("F-1 rule 4: former members join another family; creating one follows the BC-ELIG-01 trial rules", () => {
+  test("after Mom's deletion (BC-ELIG-01, D-E3): Joe (accepted a membership) and Ann (trial used) get no new trial and nothing is written; Ann can join H", async () => {
     const { MOM, JOE, ANN, CARA, H } = await households();
     await db.doc(`trialLedger/${ANN}`).set({ consumedAt: Timestamp.fromMillis(T0 - 86_400_000), familyId: "earlier", opId: newOpId() });
     await deleter(signedIn(MOM), deleteReq());
     await runPurgeWork({ db, clock });
 
-    const joes = (await createFamily(verified(JOE), { apiVersion: V, opId: newOpId(), payload: { displayName: "Joe's" } })).data.familyId;
-    const jf = await state(`families/${joes}`);
-    assert.equal(jf?.["lifecycleState"], "ACTIVE");
-    assert.equal(jf?.["ownerUid"], JOE);
-    assert.equal(jf?.["trialEndsAt"].toMillis(), T0 + TRIAL_DURATION_MS);
-    assert.equal((await state(`trialLedger/${JOE}`))?.["familyId"], joes);
+    // Supersedes the R-3-era expectation "Joe creates a family with a fresh 21-day trial" (register v1.29).
+    await expectDomainError(createFamily(verified(JOE), { apiVersion: V, opId: newOpId(), payload: { displayName: "Joe's" } }), "SUBSCRIPTION_REQUIRED");
+    assert.equal(await state(`trialLedger/${JOE}`), undefined, "nothing written for Joe");
+    assert.equal((await state(`users/${JOE}`))?.["ownedFamilyId"] ?? null, null);
 
-    const anns = (await createFamily(verified(ANN), { apiVersion: V, opId: newOpId(), payload: { displayName: "Ann's" } })).data.familyId;
-    assert.equal((await state(`families/${anns}`))?.["lifecycleState"], "UNENTITLED_AWAITING_PAYMENT", "a used trial is not renewed");
-    assert.equal((await state(`trialLedger/${ANN}`))?.["familyId"], "earlier");
+    await expectDomainError(createFamily(verified(ANN), { apiVersion: V, opId: newOpId(), payload: { displayName: "Ann's" } }), "SUBSCRIPTION_REQUIRED");
+    assert.equal((await state(`trialLedger/${ANN}`))?.["familyId"], "earlier", "a used trial is not renewed");
 
     // Joe is still a member of H; Ann joins H with an invite.
     const code = (await createInvite(verified(CARA), { apiVersion: V, opId: newOpId(), familyId: H, familyEpoch: 1 })).data.code;
     await acceptInvite(verified(ANN), { apiVersion: V, opId: newOpId(), code });
     const annFamilies = (await session(verified(ANN), { apiVersion: V })).data.joinedFamilies.map((f) => f.familyId).sort();
-    assert.deepEqual(annFamilies, [anns, H].sort());
+    assert.deepEqual(annFamilies, [H], "joining another family stays free");
   });
 });
 

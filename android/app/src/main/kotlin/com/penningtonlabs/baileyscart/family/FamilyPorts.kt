@@ -83,6 +83,15 @@ enum class AccountDeletion { COMPLETED, IN_PROGRESS }
  * R2 (A3-PLAY R2 amendment): membership and account management. Callbacks on the adapter's
  * executor, as for [FamilyBackend].
  */
+/**
+ * BC-ELIG-01 (A3-PLAY ELIG §4): the server's account-level hints from `account.getSession`. Hints only:
+ * the server decides at `families.create`. Survives reinstall and new devices (server state).
+ */
+data class AccountStatus(val trialEligible: Boolean, val reason: String, val endedMembership: Boolean)
+
+/** `account.getSession` in full: the families plus the account status (null if the server sent none). */
+data class SessionInfo(val families: List<SessionFamily>, val status: AccountStatus?)
+
 interface AccountBackend {
     fun leaveFamily(opId: String, familyId: String, familyEpoch: Long, done: (CallResult<Unit>) -> Unit)
 
@@ -90,6 +99,12 @@ interface AccountBackend {
 
     /** Needs an ID token from a sign-in within the last 5 minutes (else RECENT_SIGN_IN_REQUIRED). */
     fun deleteAccount(opId: String, done: (CallResult<AccountDeletion>) -> Unit)
+
+    /**
+     * BC-ELIG-01 `account.confirmEmail`: binds eligibility history to this account using the email
+     * Firebase has already verified (it doesn't verify ownership itself). Count of records bound.
+     */
+    fun confirmEmail(opId: String, done: (CallResult<Int>) -> Unit) = done(CallResult.Unreachable)
 }
 
 /** R1b: `invites.preview` (A3-PLAY). No family ID. */
@@ -101,6 +116,18 @@ data class InvitePreview(val familyName: String?, val inviterName: String?, val 
  */
 interface FamilyBackend {
     fun getSession(done: (CallResult<List<SessionFamily>>) -> Unit)
+
+    /** BC-ELIG-01: the session with the account status; defaults to [getSession] without a status. */
+    fun getSessionInfo(done: (CallResult<SessionInfo>) -> Unit) = getSession { r ->
+        done(
+            when (r) {
+                is CallResult.Ok -> CallResult.Ok(SessionInfo(r.value, null))
+                is CallResult.Rejected -> r
+                CallResult.Unauthenticated -> CallResult.Unauthenticated
+                CallResult.Unreachable -> CallResult.Unreachable
+            },
+        )
+    }
 
     /** [displayName] is the family's name (R1b: always given by the app; optional in the contract). */
     fun createFamily(opId: String, displayName: String?, done: (CallResult<FamilyRef>) -> Unit)

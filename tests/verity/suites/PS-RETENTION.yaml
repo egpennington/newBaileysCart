@@ -19,3 +19,8 @@ proofpoints_in_bc_play_ready_r4a:
 scope_note_bc_r4b_f1: "BC-R4b F-1 (PL authorization 2026-12-09; register v1.27): Delete account on every signed-in screen, the confirmation explained from a fresh session, the direct client deletion guard, and public pages that separate personal from family deletion. Emulator journey and FORGE evidence; hosted and physical-phone proof stays in PL-PP-WP03-66."
 proofpoints_in_bc_r4b_f1:
   - PL-PP-WP03-71 (partial)
+scope_note_bc_elig_01: "BC-ELIG-01 (PL implementation authorization 2026-12-10; register v1.29): trial eligibility, keys, G-02 recovery, Operation Yukon conversion. Emulator and FORGE evidence; hosted and physical-phone parts deferred to R4c."
+proofpoints_in_bc_elig_01:
+  - PL-PP-WP03-78 (partial)
+  - PL-PP-WP03-82 (partial)
+  - PL-PP-WP03-85 (partial)

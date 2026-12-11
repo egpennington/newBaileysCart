@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -62,9 +64,12 @@ fun FamilyHost(vm: FamilyViewModel) {
             .fillMaxSize()
             .semantics { testTagsAsResourceId = true },
     ) {
+        // BC-ELIG-01: the screen scrolls, so every action (Delete account included, F-1) stays reachable on
+        // short screens and above the keyboard now that Settings also offers "Start your own family".
         Column(
             Modifier
                 .safeDrawingPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -195,9 +200,17 @@ private fun UnverifiedScreen(ui: FamilyUi.Unverified, vm: FamilyViewModel) {
 @Composable
 private fun NoFamilyScreen(ui: FamilyUi.NoFamily, vm: FamilyViewModel) {
     var familyName by remember { mutableStateOf("") }
-    Text("Welcome", style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("no_family"))
-    Text("Start a family list, or join one with an invite.", style = MaterialTheme.typography.bodyLarge)
-    Text("Start a family", style = MaterialTheme.typography.titleMedium)
+    if (ui.conversion) {
+        // BC-ELIG-01 Operation Yukon conversion (LEG-02B copy): only when the server says this account's
+        // accepted membership ended (Conversion.showConversion).
+        Text(Conversion.TITLE, style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("conversion"))
+        Text(Conversion.MESSAGE, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("conversion_message"))
+        Text(Conversion.CTA, style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("conversion_cta"))
+    } else {
+        Text("Welcome", style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("no_family"))
+        Text("Start a family list, or join one with an invite.", style = MaterialTheme.typography.bodyLarge)
+        Text("Start a family", style = MaterialTheme.typography.titleMedium)
+    }
     OutlinedTextField(
         value = familyName,
         onValueChange = { if (it.codePointCount(0, it.length) <= 50) familyName = it },
@@ -206,8 +219,10 @@ private fun NoFamilyScreen(ui: FamilyUi.NoFamily, vm: FamilyViewModel) {
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
         modifier = Modifier.fillMaxWidth().testTag("family_name_input"),
     )
-    Button(onClick = { vm.createFamily(familyName) }, enabled = !ui.busy, modifier = Modifier.testTag("create_family")) { Text("Create family") }
-    Text("Join a family", style = MaterialTheme.typography.titleMedium)
+    Button(onClick = { vm.createFamily(familyName) }, enabled = !ui.busy, modifier = Modifier.testTag("create_family")) {
+        Text(if (ui.conversion) Conversion.CREATE else "Create family")
+    }
+    Text(if (ui.conversion) Conversion.JOIN else "Join a family", style = MaterialTheme.typography.titleMedium)
     JoinEntry(vm, busy = ui.busy)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = vm::retryResolve, enabled = !ui.busy, modifier = Modifier.testTag("refresh")) { Text("Refresh") }
@@ -510,11 +525,30 @@ private fun SettingsPage(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
     Text("Join another family", style = MaterialTheme.typography.titleSmall)
     JoinEntry(vm, busy = ui.busy)
     TextButton(onClick = vm::requestSignOut, modifier = Modifier.testTag("sign_out")) { Text("Sign out") }
+    // BC-ELIG-01 (D-Y1): a member who owns no family can start their own; the server decides the trial.
+    if (!ui.isOwner && ui.families.none { it.role == "OWNER" }) StartOwnFamily(ui, vm)
     // R2: members can leave; the owner ends the family only by deleting their account.
     if (!ui.isOwner) {
         TextButton(onClick = vm::requestLeave, modifier = Modifier.testTag("leave_family")) { Text("Leave ${ui.familyName ?: "this family"}") }
     }
     DeleteAccountEntry(vm)
+}
+
+@Composable
+private fun StartOwnFamily(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
+    var ownName by remember { mutableStateOf("") }
+    Text("Start your own family", style = MaterialTheme.typography.titleSmall)
+    OutlinedTextField(
+        value = ownName,
+        onValueChange = { if (it.codePointCount(0, it.length) <= 50) ownName = it },
+        label = { Text("Family name") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+        modifier = Modifier.fillMaxWidth().testTag("own_family_name"),
+    )
+    Button(onClick = { vm.startOwnFamily(ownName) }, enabled = !ui.busy, modifier = Modifier.testTag("start_own_family")) {
+        Text("Start your own family")
+    }
 }
 
 /**

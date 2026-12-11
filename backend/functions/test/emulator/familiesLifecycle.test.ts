@@ -345,7 +345,15 @@ describe("families.waiveRecovery (D47; PL-PP-WP03-27, -28, -29, -30)", () => {
     // Session stays consistent (HB-3) after release; trial not reset.
     const s = (await w.session(verified(uid), { apiVersion: "v0.4" })).data;
     assertSessionDataConformsToA1(s, SLICE3_LIFECYCLE_STATES);
-    assert.deepEqual(s, { ownedFamilyId: null, joinedFamilies: [], trialEligible: false, selectedFamilySuggestion: null });
+    assert.deepEqual(s, {
+      ownedFamilyId: null,
+      joinedFamilies: [],
+      trialEligible: false,
+      selectedFamilySuggestion: null,
+      // BC-ELIG-01: the released owner has an ended membership and a consumed trial.
+      eligibility: { trial: "INELIGIBLE", reason: "PRIOR_TRIAL" },
+      endedMembership: true,
+    });
     // PL-PP-WP03-30: lawful release permits one new family, an unentitled reservation (no second trial).
     const next = await w.create(verified(uid), { apiVersion: "v0.4", opId: newOpId(), payload: {} });
     assert.equal(next.data.lifecycleState, "UNENTITLED_AWAITING_PAYMENT");

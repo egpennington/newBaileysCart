@@ -61,7 +61,11 @@ sealed interface FamilyUi {
 
     data class Unverified(val email: String, val message: String? = null) : FamilyUi
 
-    data class NoFamily(val busy: Boolean = false, val message: String? = null) : FamilyUi
+    /**
+     * [conversion] (BC-ELIG-01): show the Operation Yukon conversion copy; true only when the server
+     * says this account had an accepted membership that ended (Conversion.showConversion).
+     */
+    data class NoFamily(val busy: Boolean = false, val message: String? = null, val conversion: Boolean = false) : FamilyUi
 
     data class InFamily(
         val screen: EngineScreen,
@@ -581,7 +585,10 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
                     // AC-1: an invite can be previewed before verifying; creating or joining needs it.
                     if (ui !is FamilyUi.Unverified) ui = FamilyUi.Unverified(user.email ?: "")
                 } else {
-                    resolveFamily(user.uid)
+                    // BC-ELIG-01: bind eligibility history to this account first (D-NAME-1); a failure
+                    // is harmless (the server decides at families.create), so continue either way.
+                    val uid = user.uid
+                    backend.confirmEmail(UUID.randomUUID().toString()) { resolveFamily(uid) }
                 }
             }
         }
@@ -593,17 +600,18 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
      * still opened: the engine's session check confirms the loss of access and purges it.
      */
     private fun resolveFamily(uid: String) {
-        if (ui !is FamilyUi.InFamily) ui = FamilyUi.NoFamily(busy = true)
+        if (ui !is FamilyUi.InFamily) ui = FamilyUi.NoFamily(busy = true, conversion = noFamilyConversion())
         val last = prefs.getString(lastFamilyKey(uid), null)
-        backend.getSession { r ->
+        backend.getSessionInfo { r ->
             when (r) {
                 is CallResult.Ok -> {
-                    val usable = r.value.filter { it.accessMode != "NONE" }
+                    val usable = r.value.families.filter { it.accessMode != "NONE" }
                     val pick = usable.firstOrNull { it.familyId == last } ?: usable.firstOrNull()
                     when {
                         last != null && usable.none { it.familyId == last } -> openFamily(uid, last, null, owner = false, usable)
                         pick != null -> openFamily(uid, pick.familyId, null, owner = pick.role == "OWNER", usable)
-                        else -> ui = FamilyUi.NoFamily()
+                        // BC-ELIG-01: conversion copy only from the server's status (D-Y4, CM-ELIG-05).
+                        else -> ui = FamilyUi.NoFamily(conversion = Conversion.showConversion(r.value.status))
                     }
                 }
                 else -> if (last != null) {
@@ -622,11 +630,12 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
         val uid = auth.currentUser?.uid ?: return
         val name = rawName.trim()
         if (!validDisplayName(name)) {
-            ui = FamilyUi.NoFamily(message = "Give the family a name of 1 to 50 characters.")
+            ui = FamilyUi.NoFamily(message = "Give the family a name of 1 to 50 characters.", conversion = noFamilyConversion())
             return
         }
         val opId = pendingCreateOpId ?: UUID.randomUUID().toString().also { pendingCreateOpId = it }
-        ui = FamilyUi.NoFamily(busy = true)
+        val conversion = noFamilyConversion()
+        ui = FamilyUi.NoFamily(busy = true, conversion = conversion)
         backend.createFamily(opId, name) { r ->
             when (r) {
                 is CallResult.Ok -> {
@@ -634,13 +643,44 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
                     remember(uid, r.value.familyId)
                     resolveFamily(uid)
                 }
-                is CallResult.Rejected -> ui = FamilyUi.NoFamily(
-                    message = when (r.code) {
-                        "OWNER_ALREADY_HAS_FAMILY" -> "This account already owns a family."
-                        else -> "Couldn't create the family: ${describe(r)}"
-                    },
-                )
-                else -> ui = FamilyUi.NoFamily(message = "Couldn't create the family: ${describe(r)}")
+                is CallResult.Rejected -> ui = FamilyUi.NoFamily(message = createRefusalMessage(r), conversion = conversion)
+                else -> ui = FamilyUi.NoFamily(message = "Couldn't create the family: ${describe(r)}", conversion = conversion)
+            }
+        }
+    }
+
+    private fun noFamilyConversion(): Boolean = (ui as? FamilyUi.NoFamily)?.conversion == true
+
+    private fun createRefusalMessage(r: CallResult.Rejected): String = when (r.code) {
+        "OWNER_ALREADY_HAS_FAMILY" -> "This account already owns a family."
+        Conversion.SUBSCRIPTION_REQUIRED -> Conversion.PAID_PLANS_NOT_AVAILABLE // D-Y2
+        else -> "Couldn't create the family: ${describe(r)}"
+    }
+
+    /**
+     * BC-ELIG-01 (D-Y1): "Start your own family" from Settings for a member who owns no family. Stays on
+     * the current family; opens the new one on success. The server decides (trial, or D-Y2 refusal).
+     */
+    fun startOwnFamily(rawName: String) {
+        val uid = auth.currentUser?.uid ?: return
+        val current = ui as? FamilyUi.InFamily ?: return
+        val name = rawName.trim()
+        if (!validDisplayName(name)) {
+            ui = current.copy(message = "Give the family a name of 1 to 50 characters.")
+            return
+        }
+        val opId = pendingCreateOpId ?: UUID.randomUUID().toString().also { pendingCreateOpId = it }
+        ui = current.copy(busy = true, message = null)
+        backend.createFamily(opId, name) { r ->
+            val now = ui as? FamilyUi.InFamily
+            when (r) {
+                is CallResult.Ok -> {
+                    pendingCreateOpId = null
+                    remember(uid, r.value.familyId)
+                    resolveFamily(uid)
+                }
+                is CallResult.Rejected -> if (now != null) ui = now.copy(busy = false, message = createRefusalMessage(r))
+                else -> if (now != null) ui = now.copy(busy = false, message = "Couldn't create the family: ${describe(r)}")
             }
         }
     }
