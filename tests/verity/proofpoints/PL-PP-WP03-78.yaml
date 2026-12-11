@@ -22,6 +22,6 @@ evidence:
 depths:
   D1: "n/a"
   D2: "PASS: node scripts/check-hosting.mjs (template; placeholders keep --deploy failing closed)"
-  D3: "PENDING (FORGE)"
-  D4: "NOT_RUN (GAI)"
-status: "PARTIAL: draft pages corrected and pinned; legal finalization, Data safety and publication deferred (PL)"
+  D3: "PASS: PR #54 FORGE run 48712310587 on 09d3b20 (the BC-ELIG-01 candidate), FULL path, SUCCESS 12/12 with 0 skipped, 2026-12-11 04:19:06 to 04:51:56 UTC, 8 artifacts [CI]. Post-merge FORGE run 48845285742 (push) on develop@42d5ff5 (merge of 09d3b20; identical tree): SUCCESS 12/12 with 0 skipped, 18:15:29 to 18:48:30 UTC, 8 artifacts [CI; verified by CODI]"
+  D4: "PASS / GO: GAI D4 report for PR #54 (candidate 09d3b20), PL-relayed 2026-12-11, CipherMuse concurs; preserved in docs/wp00/evidence/bc-elig-01/ with corrections recorded in register v1.31, not in the report"
+status: "PARTIAL: draft pages corrected and pinned; FORGE D3 and GAI D4 PASS; legal finalization, Data safety and publication deferred (PL)"
