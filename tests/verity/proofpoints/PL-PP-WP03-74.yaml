@@ -21,6 +21,6 @@ evidence:
 depths:
   D1: "PASS: backend unit 447/447 (backend/unit-run5.log) (keyring, demo-only key, fail closed); PASS: FORGE self-tests 239/239 in one serial run on an LF copy of the working tree (forge/selftests-full-run2.log)"
   D2: "PASS: emulator uses the demo-only key (backend/emulator-eligibility-run4.log); negative controls CAUGHT and restored by SHA-256 (nc/NC_SUMMARY.md)"
-  D3: "PENDING (FORGE)"
-  D4: "NOT_RUN (GAI)"
-status: "PARTIAL: local D1/D2 PASS (2026-12-11); D3 FORGE and D4 GAI pending; hosted and physical-device parts stay in R4c (PL-PP-WP03-77)"
+  D3: "PASS: PR #54 FORGE run 48712310587 on 09d3b20 (the BC-ELIG-01 candidate), FULL path, SUCCESS 12/12 with 0 skipped, 2026-12-11 04:19:06 to 04:51:56 UTC, 8 artifacts [CI]. Post-merge FORGE run 48845285742 (push) on develop@42d5ff5 (merge of 09d3b20; identical tree): SUCCESS 12/12 with 0 skipped, 18:15:29 to 18:48:30 UTC, 8 artifacts [CI; verified by CODI]"
+  D4: "PASS / GO: GAI D4 report for PR #54 (candidate 09d3b20), PL-relayed 2026-12-11, CipherMuse concurs; preserved in docs/wp00/evidence/bc-elig-01/ with corrections recorded in register v1.31, not in the report"
+status: "PARTIAL: local D1/D2, FORGE D3 and GAI D4 PASS; hosted and physical-device parts stay in R4c (PL-PP-WP03-77)"
