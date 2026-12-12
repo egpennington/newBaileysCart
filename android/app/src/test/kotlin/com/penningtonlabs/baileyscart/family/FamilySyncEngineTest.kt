@@ -362,7 +362,8 @@ class FamilySyncEngineTest {
         hub.listener!!(ListEvent.Items(emptyList(), fromCache = false)) // deleted by someone else
         backend.sends.removeAt(0).second.done(CallResult.Rejected("ITEM_DELETED", retryable = false))
         assertEquals(emptyList<String>(), view().items.map { it.name })
-        assertEquals(listOf("Milk: ITEM_DELETED"), view().problems)
+        // BC-UX-01: reworded so it says what happened.
+        assertEquals(listOf("Milk: already removed by someone in your family."), view().problems)
     }
 
     @Test
@@ -586,5 +587,141 @@ class FamilySyncEngineTest {
         assertEquals(listOf(AccessState(readOnly = false, writableUntilMillis = 9_000L)), accessReports)
         assertEquals(9_000L, view().writableUntilMillis)
         assertFalse(view().readOnly)
+    }
+
+    // ---- BC-UX-01: departments, edit and Clear purchased (PL-PP-WP03-86, -87, -89) -------------
+
+    private fun ready(): FamilySyncEngine {
+        val e = engine()
+        e.onVisible()
+        backend.answerSession(member)
+        return e
+    }
+
+    @Test
+    fun aDepartmentButtonAddsTheItemToThatDepartment() {
+        val e = ready()
+        hub.listener!!(ListEvent.Items(emptyList(), fromCache = false))
+        e.add(name("Bananas"), Category.PRODUCE)
+        val cmd = backend.sends.single().first.command as ItemCommand.Add
+        assertEquals(Category.PRODUCE, cmd.category)
+        assertEquals(listOf("Bananas" to Category.PRODUCE), view().items.map { it.name to it.category })
+    }
+
+    @Test
+    fun editSendsOnlyTheChangedFieldsAndNeverTheCheckedState() {
+        val milk = ItemId.random()
+        val e = ready()
+        hub.listener!!(ListEvent.Items(listOf(item(milk, "Milk", 1, checked = true)), fromCache = false))
+        e.edit(milk, null, Category.DAIRY)
+        val cmd = backend.sends.single().first.command as ItemCommand.Edit
+        assertEquals(ItemCommand.Edit(milk, null, Category.DAIRY, null), cmd)
+        assertTrue(view().items.single().checked) // the check-off is untouched
+    }
+
+    @Test
+    fun checkingOffKeepsTheDepartment() {
+        val milk = ItemId.random()
+        val e = ready()
+        hub.listener!!(ListEvent.Items(listOf(ServerItem(milk, "Milk", Category.DAIRY, 1)), fromCache = false))
+        e.setChecked(milk, true)
+        assertEquals(ItemCommand.Edit(milk, null, null, true), backend.sends.single().first.command)
+        assertEquals(Category.DAIRY, view().items.single().category)
+    }
+
+    @Test
+    fun clearPurchasedQueuesAConditionalDeleteForEachCheckedItemOnly() {
+        val bought = ItemId.random()
+        val needed = ItemId.random()
+        val e = ready()
+        hub.listener!!(ListEvent.Items(listOf(item(bought, "Coffee", 1, checked = true), item(needed, "Coffee", 1)), fromCache = false))
+        e.clearPurchased()
+        val (op, pending) = backend.sends.single()
+        assertEquals(ItemCommand.Delete(bought, ifChecked = true), op.command)
+        assertEquals(listOf(needed), view().items.map { it.itemId }) // same name, other item: kept
+        pending.done(CallResult.Ok(2))
+        assertTrue(backend.sends.size == 1)
+    }
+
+    @Test
+    fun aKeptItemIsShownOnceIsNotAProblemAndIsNeverRetried() {
+        val eggs = ItemId.random()
+        val e = ready()
+        hub.listener!!(ListEvent.Items(listOf(item(eggs, "Eggs", 1, checked = true)), fromCache = false))
+        e.clearPurchased()
+        hub.listener!!(ListEvent.Items(listOf(item(eggs, "Eggs", 2, checked = false)), fromCache = false)) // put back meanwhile
+        assertEquals(listOf("Eggs"), view().items.map { it.name }) // visible again before the server answers
+        backend.sends.removeAt(0).second.done(CallResult.Rejected("ITEM_NOT_PURCHASED", retryable = false))
+        assertEquals(listOf("Eggs"), view().items.map { it.name })
+        assertEquals(listOf("Eggs"), view().kept)
+        assertEquals(emptyList<String>(), view().problems)
+        e.onNetworkAvailable()
+        assertEquals(0, backend.sends.size) // terminal: never sent again
+        e.setChecked(eggs, true)
+        assertEquals(emptyList<String>(), view().kept) // shown once
+    }
+
+    @Test
+    fun aMixedClearDeletesWhatWasPurchasedAndKeepsWhatWasPutBack() {
+        val a = ItemId.random()
+        val b = ItemId.random()
+        val e = ready()
+        hub.listener!!(ListEvent.Items(listOf(item(a, "Apples", 1, checked = true), item(b, "Yogurt", 1, checked = true)), fromCache = false))
+        e.clearPurchased()
+        backend.sends.removeAt(0).second.done(CallResult.Ok(2))
+        backend.sends.removeAt(0).second.done(CallResult.Rejected("ITEM_NOT_PURCHASED", retryable = false))
+        hub.listener!!(ListEvent.Items(listOf(item(b, "Yogurt", 2)), fromCache = false))
+        assertEquals(listOf("Yogurt"), view().items.map { it.name })
+        assertEquals(listOf("Yogurt"), view().kept)
+    }
+
+    @Test
+    fun anUnreachableClearIsRetriedWithTheSameOpId() {
+        val milk = ItemId.random()
+        val e = ready()
+        hub.listener!!(ListEvent.Items(listOf(item(milk, "Milk", 1, checked = true)), fromCache = false))
+        e.clearPurchased()
+        val first = backend.sends.removeAt(0)
+        first.second.done(CallResult.Unreachable)
+        scheduler.tasks.removeAt(0).second()
+        backend.answerSession(member)
+        val again = backend.sends.single().first
+        assertEquals(first.first.opId, again.opId)
+        assertEquals(ItemCommand.Delete(milk, ifChecked = true), again.command)
+    }
+
+    @Test
+    fun uncheckingAPurchasedItemPutsTheSameItemBack() {
+        val milk = ItemId.random()
+        val e = ready()
+        hub.listener!!(ListEvent.Items(listOf(ServerItem(milk, "Milk", Category.DAIRY, 1, checked = true)), fromCache = false))
+        e.putBack(milk)
+        assertEquals(ItemCommand.Edit(milk, null, null, false), backend.sends.single().first.command)
+        assertEquals(listOf(Triple(milk, Category.DAIRY, false)), view().items.map { Triple(it.itemId, it.category, it.checked) })
+    }
+
+    @Test
+    fun aSameNameAddIsQueuedAsItsOwnItem() {
+        val first = ItemId.random()
+        val e = ready()
+        hub.listener!!(ListEvent.Items(listOf(item(first, "IV Drips", 1)), fromCache = false))
+        e.add(name("IV Drips"), Category.MISC)
+        val cmd = backend.sends.single().first.command as ItemCommand.Add
+        assertTrue(cmd.itemId != first)
+        assertEquals(2, view().items.count { it.name == "IV Drips" })
+    }
+
+    @Test
+    fun aClearQueuedOfflineIsNeverSentWhenTheMemberWasRemoved() {
+        val milk = ItemId.random()
+        val e = ready()
+        hub.listener!!(ListEvent.Items(listOf(item(milk, "Milk", 1, checked = true)), fromCache = false))
+        e.onNetworkLost()
+        e.clearPurchased()
+        assertEquals(0, backend.sends.size)
+        e.onNetworkAvailable()
+        backend.answerSession(CallResult.Ok(emptyList()))
+        assertEquals("the queued clear never reaches the server", 0, backend.sends.size)
+        assertEquals(1, (screens.last() as EngineScreen.Revoked).unsent)
     }
 }

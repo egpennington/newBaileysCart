@@ -347,10 +347,21 @@ export function parseItemEditRequest(data: unknown): Parsed<ItemEditRequest> {
 }
 
 /** items.delete: `{apiVersion, opId, familyId, familyEpoch, itemId}`. */
-export function parseItemDeleteRequest(data: unknown): Parsed<ItemRequest> {
+export interface ItemDeleteRequest extends ItemRequest {
+  /**
+   * BC-UX-01 contract amendment: "Clear purchased items". When true, the item is deleted only if it
+   * is still checked when the server processes the request; otherwise ITEM_NOT_PURCHASED and nothing
+   * is written. Absent means the unconditional delete of API v0.4.
+   */
+  readonly ifChecked: boolean;
+}
+
+/** items.delete: `{apiVersion, opId, familyId, familyEpoch, itemId, ifChecked?}`; `ifChecked` may only be `true`. */
+export function parseItemDeleteRequest(data: unknown): Parsed<ItemDeleteRequest> {
   const obj = asPlainObject(data, "request");
   checkApiVersion(obj);
-  rejectUnknownKeys(obj, ["apiVersion", "opId", "familyId", "familyEpoch", "itemId"], "");
+  rejectUnknownKeys(obj, ["apiVersion", "opId", "familyId", "familyEpoch", "itemId", "ifChecked"], "");
+  if ("ifChecked" in obj && obj["ifChecked"] !== true) throw invalid("ifChecked", "NOT_ALLOWED");
   return {
     request: {
       apiVersion: API_VERSION,
@@ -358,6 +369,7 @@ export function parseItemDeleteRequest(data: unknown): Parsed<ItemRequest> {
       familyId: checkFamilyId(obj),
       familyEpoch: checkFamilyEpoch(obj),
       itemId: checkUuidField(obj, "itemId"),
+      ifChecked: obj["ifChecked"] === true,
     },
     raw: obj,
   };

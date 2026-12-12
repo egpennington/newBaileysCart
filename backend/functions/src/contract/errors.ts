@@ -40,6 +40,8 @@ export type DomainErrorCode =
   | "ITEM_DELETED"
   | "ITEM_ID_CONFLICT"
   | "UNDO_CONFLICT"
+  // BC-UX-01 contract amendment: items.delete with ifChecked on an item that is no longer checked.
+  | "ITEM_NOT_PURCHASED"
   | "INVITE_INVALID"
   | "ALREADY_MEMBER"
   | "FAMILY_FULL"
@@ -134,6 +136,8 @@ export const ERROR_SPECS: Readonly<Record<DomainErrorCode, ErrorSpec>> = {
   ITEM_ID_CONFLICT: { canonical: "already-exists", retryable: false, message: "Item ID already in use." },
   // API v0.4 items.undoDelete: "conflicting undo rejected".
   UNDO_CONFLICT: { canonical: "failed-precondition", retryable: false, message: "Undo no longer applies." },
+  // BC-UX-01: a conditional delete (Clear purchased items) found the item no longer checked; it is kept.
+  ITEM_NOT_PURCHASED: { canonical: "failed-precondition", retryable: false, message: "Item is no longer purchased; it was kept." },
   // One code for unknown, expired, consumed or stale invites, so the code cannot be probed.
   INVITE_INVALID: { canonical: "not-found", retryable: false, message: "Invite is not valid." },
   ALREADY_MEMBER: { canonical: "failed-precondition", retryable: false, message: "Already a family member." },

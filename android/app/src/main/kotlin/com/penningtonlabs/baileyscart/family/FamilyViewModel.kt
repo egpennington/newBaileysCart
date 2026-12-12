@@ -17,9 +17,11 @@ import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.UserProfileChangeRequest
+import com.penningtonlabs.baileyscart.core.model.offline.Category
 import com.penningtonlabs.baileyscart.core.model.offline.ItemId
 import com.penningtonlabs.baileyscart.core.model.offline.ItemName
 import com.penningtonlabs.baileyscart.core.model.offline.NameValidation
+import com.penningtonlabs.baileyscart.core.model.offline.ProjectedItem
 import java.util.UUID
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -840,12 +842,36 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
     // ---- list ----------------------------------------------------------------------------------
 
     /** Returns an error message, or null when the item was queued (or refused as read-only, shown by the engine). */
-    fun add(raw: String): String? = when (val v = ItemName.validate(raw)) {
+    fun add(raw: String, category: Category = Category.MISC): String? = when (val v = ItemName.validate(raw)) {
         is NameValidation.Valid -> {
-            engine?.add(v.name)
+            engine?.add(v.name, category)
             null
         }
         is NameValidation.Invalid -> "That name can't be used."
+    }
+
+    /**
+     * BC-UX-01: Edit sends only what changed from [current]. Returns an error message, or null when
+     * the change was queued (or there was nothing to change).
+     */
+    fun edit(current: ProjectedItem, rawName: String, category: Category): String? {
+        val name = when (val v = ItemName.validate(rawName)) {
+            is NameValidation.Valid -> v.name
+            is NameValidation.Invalid -> return "That name can't be used."
+        }
+        val (changedName, changedCategory) = ShoppingList.editPatch(current, name, category)
+        if (changedName != null || changedCategory != null) engine?.edit(current.itemId, changedName, changedCategory)
+        return null
+    }
+
+    /** BC-UX-01: unchecking a purchased item puts the same item back in its department. */
+    fun putBack(itemId: ItemId) {
+        engine?.putBack(itemId)
+    }
+
+    /** BC-UX-01: Clear purchased items, after the person confirmed. */
+    fun clearPurchased() {
+        engine?.clearPurchased()
     }
 
     fun setChecked(itemId: ItemId, checked: Boolean) {

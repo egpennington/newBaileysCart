@@ -107,7 +107,11 @@ object ListProjector {
                     sync = if (mark == SyncMark.PENDING) SyncMark.PENDING else cur.sync,
                 )
             }
-            is ItemCommand.Delete -> view.remove(c.itemId)
+            // BC-UX-01: a pending Clear purchased hides the item only while it is still checked here;
+            // an item someone put back stays visible until the server decides (when in doubt, keep it).
+            is ItemCommand.Delete -> if (!c.ifChecked || mark != SyncMark.PENDING || view[c.itemId]?.checked == true) {
+                view.remove(c.itemId)
+            }
             is ItemCommand.UndoDelete -> {
                 val image = outbox.operation(c.deleteOpId)?.preImage
                 val existing = view[c.itemId]

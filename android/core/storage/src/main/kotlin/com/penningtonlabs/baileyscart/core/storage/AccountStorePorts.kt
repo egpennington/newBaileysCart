@@ -251,6 +251,7 @@ class AccountStorePorts internal constructor(
             KIND_ADD -> ItemCommand.Add(itemId, name(r.name ?: throw StoreCorruptException("add without name")), category(r.category))
             KIND_EDIT -> ItemCommand.Edit(itemId, r.name?.let(::name), r.category?.let(::category), r.checked)
             KIND_DELETE -> ItemCommand.Delete(itemId)
+            KIND_CLEAR_PURCHASED -> ItemCommand.Delete(itemId, ifChecked = true)
             KIND_UNDO -> ItemCommand.UndoDelete(itemId, opId(r.deleteOpId))
             else -> throw StoreCorruptException("unknown command kind")
         }
@@ -286,7 +287,7 @@ class AccountStorePorts internal constructor(
             kind = when (c) {
                 is ItemCommand.Add -> KIND_ADD
                 is ItemCommand.Edit -> KIND_EDIT
-                is ItemCommand.Delete -> KIND_DELETE
+                is ItemCommand.Delete -> if (c.ifChecked) KIND_CLEAR_PURCHASED else KIND_DELETE
                 is ItemCommand.UndoDelete -> KIND_UNDO
             },
             itemId = c.itemId.value,
@@ -332,5 +333,8 @@ class AccountStorePorts internal constructor(
         const val KIND_EDIT = "EDIT"
         const val KIND_DELETE = "DELETE"
         const val KIND_UNDO = "UNDO"
+
+        /** BC-UX-01: a conditional delete (Clear purchased items). A new kind value, no schema change. */
+        const val KIND_CLEAR_PURCHASED = "CLEAR_PURCHASED"
     }
 }

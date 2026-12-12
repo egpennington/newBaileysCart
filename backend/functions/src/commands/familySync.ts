@@ -299,6 +299,9 @@ export function itemsDeleteHandler(deps: SyncDeps) {
     if (existing === null) throw new DomainError("ITEM_NOT_FOUND");
     // API v0.4: a redundant delete is satisfied without a second tombstone.
     if (existing.deleted) return { kind: "UNCHANGED", item: existing };
+    // BC-UX-01 (Clear purchased items): checked inside the same transaction as the delete, so an item
+    // another member has put back on the list is kept. When in doubt, the item stays.
+    if (request.ifChecked && existing.checked !== true) throw new DomainError("ITEM_NOT_PURCHASED");
     const item: StoredItem = { ...existing, deleted: true, deleteOpId: request.opId, rev: existing.rev + 1 };
     return { kind: "WRITE", item, create: false, authoritative: { deleted: true, deleteOpId: request.opId, rev: item.rev } };
   });

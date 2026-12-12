@@ -24,8 +24,12 @@ sealed interface ItemCommand {
         val checked: Boolean? = null,
     ) : ItemCommand
 
-    /** `items.delete {itemId}`. */
-    data class Delete(override val itemId: ItemId) : ItemCommand
+    /**
+     * `items.delete {itemId}`. BC-UX-01 contract amendment: with [ifChecked] (Clear purchased items)
+     * the server deletes the item only if it is still checked when the request arrives; otherwise it
+     * answers ITEM_NOT_PURCHASED and keeps the item. The ⋮ menu's Delete stays unconditional.
+     */
+    data class Delete(override val itemId: ItemId, val ifChecked: Boolean = false) : ItemCommand
 
     /** `items.undoDelete {deleteOpId}`. It always references the delete operation it reverses. */
     data class UndoDelete(override val itemId: ItemId, val deleteOpId: OpId) : ItemCommand
