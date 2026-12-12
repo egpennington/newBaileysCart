@@ -22,6 +22,6 @@ evidence:
 depths:
   D1: "PASS: backend unit 457/457 (backend/unit-full-run1.log); Android unit debug 184, release 85, core 56, lint no issues (android/build-full-run2.log); FORGE self-test ux-01.test.mjs 24/24 (forge-ux01-run2.log)"
   D2: "PASS: emulator uxClearPurchased + uxClearWire + familySync 47/47 (backend/emulator-uxclear-run1.log), full emulator regression 548/548 (backend/emulator-full-run1.log); storage instrumented ClearPurchasedStorageTest 1/1 on emulator-5554 (android/storage-instrumented-run2.log); journeys H and S in run5 30/30 (journeys/run5/result.json); NC-251, NC-252, NC-253 CAUGHT and restored (nc/NC_SUMMARY.md)"
-  D3: "PENDING (FORGE)"
-  D4: "NOT_RUN (GAI)"
-status: "PARTIAL: local D1/D2 PASS (2026-12-11); D3 FORGE and D4 GAI pending; hosted and physical-device parts not run (deferred to their authorized later gate)"
+  D3: "PASS: PR #56 FORGE run 48903659370 on 25046f1 (the BC-UX-01 candidate), FULL path (no job skipped), SUCCESS 12/12, 2026-12-12 00:09:54 to 00:43:44 UTC, 8 artifacts [CI]. Post-merge FORGE run 49017756964 (push) on develop@bd1ba42 (merge of 25046f1; identical tree): SUCCESS 12/12, 0 skipped, 19:42:25 to 20:16:12 UTC, 8 artifacts [CI; verified by CODI]"
+  D4: "PASS / GO: GAI D4 report for PR #56 (candidate 25046f1), PL-accepted 2026-12-12, CipherMuse concurs; preserved in docs/wp00/evidence/bc-ux-01/. GAI assessed the local D1/D2 evidence from CODI's summaries (register v1.33 BC-UX-01-CM-UX-01)"
+status: "PARTIAL: local D1/D2, FORGE D3 and GAI D4 PASS; hosted and physical-device verification deferred to its authorized later gate, not passed"
