@@ -116,7 +116,7 @@ class CallableBackend(context: Context, private val callbacks: Executor) : Famil
                     c.checked?.let { put("checked", it) }
                 },
             )
-            is ItemCommand.Delete -> "itemsDelete" to base
+            is ItemCommand.Delete -> "itemsDelete" to if (c.ifChecked) base + mapOf("ifChecked" to true) else base
             is ItemCommand.UndoDelete -> "itemsUndoDelete" to base + mapOf("deleteOpId" to c.deleteOpId.value)
         }
         call(name, body, done) { data -> (data["rev"] as? Number)?.toLong() ?: throw IllegalStateException("no rev") }

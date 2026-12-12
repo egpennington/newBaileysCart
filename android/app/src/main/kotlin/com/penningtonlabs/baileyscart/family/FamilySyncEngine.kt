@@ -55,7 +55,15 @@ data class FamilyView(
     val readOnly: Boolean = false,
     /** R1b: the trial end, known to the owner only; null otherwise. */
     val writableUntilMillis: Long? = null,
+    /**
+     * BC-UX-01: purchased items a Clear kept because someone in the family put them back
+     * (ITEM_NOT_PURCHASED). Shown once with [KEPT_MESSAGE]; cleared by the next change on this phone.
+     */
+    val kept: List<String> = emptyList(),
 )
+
+/** BC-UX-01 (PL-approved wording): a Clear purchased kept an item someone put back on the list. */
+const val KEPT_MESSAGE = "Kept on the list: someone in your family put it back."
 
 sealed interface EngineScreen {
     data object Opening : EngineScreen
@@ -132,6 +140,7 @@ class FamilySyncEngine(
     private var cancelRetry: (() -> Unit)? = null
     private var retryDelay = INITIAL_BACKOFF_MS
     private var problem: String? = null
+    private var kept: List<String> = emptyList()
     private var access: AccessState = initialAccess
 
     val isClosed: Boolean get() = closed.get()
@@ -186,21 +195,68 @@ class FamilySyncEngine(
         }
     }
 
-    fun add(name: ItemName) = submit {
+    /** BC-UX-01: one tap on a department button adds the item to that department. */
+    fun add(name: ItemName, category: Category = Category.MISC) = submit {
         if (refusedReadOnly()) return@submit
-        mutate { ob -> ob.enqueue(OpId.random(), ob.key, ob.currentEpoch, ItemCommand.Add(ItemId.random(), name, Category.MISC)) }
+        kept = emptyList()
+        mutate { ob -> ob.enqueue(OpId.random(), ob.key, ob.currentEpoch, ItemCommand.Add(ItemId.random(), name, category)) }
+    }
+
+    /**
+     * BC-UX-01: rename and/or move an item. Only the fields given are sent (null = unchanged), so a
+     * family member's check-off in the meantime is kept (field-level, last server-accepted write wins).
+     */
+    fun edit(itemId: ItemId, name: ItemName?, category: Category?) = submit {
+        if (name == null && category == null) return@submit
+        if (refusedReadOnly()) return@submit
+        kept = emptyList()
+        val image = currentItems().firstOrNull { it.itemId == itemId }?.let { ItemImage(it.itemId, it.name, it.category) }
+        mutate { ob -> ob.enqueue(OpId.random(), ob.key, ob.currentEpoch, ItemCommand.Edit(itemId, name, category), image) }
+    }
+
+    /**
+     * BC-UX-01 Clear purchased items: one conditional delete per item that is checked on this phone
+     * now, named by item ID only. The server deletes each only if it is still checked when it arrives;
+     * otherwise ITEM_NOT_PURCHASED and the item stays (when in doubt, keep it). All are queued in one
+     * local write.
+     */
+    fun clearPurchased() = submit {
+        if (refusedReadOnly()) return@submit
+        kept = emptyList()
+        val purchased = currentItems().filter { it.checked }
+        if (purchased.isEmpty()) return@submit
+        mutate { start ->
+            var ob = start
+            for (item in purchased) {
+                val image = ItemImage(item.itemId, item.name, item.category)
+                when (val t = ob.enqueue(OpId.random(), ob.key, ob.currentEpoch, ItemCommand.Delete(item.itemId, ifChecked = true), image)) {
+                    is Transition.Applied -> ob = t.outbox
+                    is Transition.Unchanged -> Unit
+                    is Transition.Refused -> return@mutate t
+                }
+            }
+            if (ob == start) Transition.Unchanged(start) else Transition.Applied(ob)
+        }
     }
 
     /** An explicit value, never a toggle (Rev 2 section 4). */
     fun setChecked(itemId: ItemId, checked: Boolean) = submit {
         if (refusedReadOnly()) return@submit
+        kept = emptyList()
         // The image only labels a later rejection (for example ITEM_DELETED) once the item is gone.
         val image = currentItems().firstOrNull { it.itemId == itemId }?.let { ItemImage(it.itemId, it.name, it.category) }
         mutate { ob -> ob.enqueue(OpId.random(), ob.key, ob.currentEpoch, ItemCommand.Edit(itemId, null, null, checked), image) }
     }
 
+    /**
+     * BC-UX-01: unchecking a purchased item restores the same item (same ID, same department); it is
+     * never re-added as a new record.
+     */
+    fun putBack(itemId: ItemId) = setChecked(itemId, false)
+
     fun delete(itemId: ItemId) = submit {
         if (refusedReadOnly()) return@submit
+        kept = emptyList()
         val shown = currentItems().firstOrNull { it.itemId == itemId }
         val image = shown?.let { ItemImage(it.itemId, it.name, it.category) }
         mutate { ob -> ob.enqueue(OpId.random(), ob.key, ob.currentEpoch, ItemCommand.Delete(itemId), image) }
@@ -599,6 +655,8 @@ class FamilySyncEngine(
                     }
                     else -> {
                         applyTransition(ob.recordRejected(ob.key, op.opId, ServerErrorCode(result.code)))
+                        // BC-UX-01: terminal, never retried; the item stays on the list from server state.
+                        if (result.code == ITEM_NOT_PURCHASED) kept = kept + label(op, emptyMap())
                         render()
                         flush()
                     }
@@ -670,11 +728,13 @@ class FamilySyncEngine(
         // The read model is not epoch-scoped; the saved copy is re-tagged to the current epoch for display.
         val snap = (snapshot ?: ServerSnapshot(ob.key, ob.currentEpoch, emptyList())).copy(epoch = ob.currentEpoch)
         val names = snap.items.associate { it.itemId to it.name }
-        val problems = ob.attention.map { "${label(it, names)}: ${it.rejection?.code ?: it.state.name}" } + listOfNotNull(problem)
+        // A kept item (ITEM_NOT_PURCHASED) is the intended outcome, not a problem: it is shown once via [kept].
+        val problems = ob.attention.filter { it.rejection?.code != ITEM_NOT_PURCHASED }
+            .map { problemText(it, label(it, names)) } + listOfNotNull(problem)
         val view = when (val p = ListProjector.project(snap, renderable(ob))) {
             is ProjectionResult.Projected -> FamilyView(familyId, p.projection.items, connection, lastSynced, pendingCount(ob), problems)
             is ProjectionResult.Refused -> FamilyView(familyId, emptyList(), connection, lastSynced, pendingCount(ob), problems, p.reason.name)
-        }.copy(readOnly = !access.writableAt(clock()), writableUntilMillis = access.writableUntilMillis)
+        }.copy(readOnly = !access.writableAt(clock()), writableUntilMillis = access.writableUntilMillis, kept = kept)
         emit(EngineScreen.Ready(view))
     }
 
@@ -696,6 +756,12 @@ class FamilySyncEngine(
         onAccess(next)
     }
 
+    /** BC-UX-01: a check-off or edit of an item someone else already removed reads as what happened. */
+    private fun problemText(op: OutboxOperation, label: String): String = when (op.rejection?.code) {
+        "ITEM_DELETED", "ITEM_NOT_FOUND" -> "$label: already removed by someone in your family."
+        else -> "$label: ${op.rejection?.code ?: op.state.name}"
+    }
+
     private fun pendingCount(ob: FamilyOutbox): Int = ob.operations.count { it.state.isActive }
 
     private fun label(op: OutboxOperation, names: Map<ItemId, String>): String = when (val c = op.command) {
@@ -714,5 +780,8 @@ class FamilySyncEngine(
 
         /** The server's refusal for a family whose trial or entitlement ended (invariant 4). */
         const val READ_ONLY = "READ_ONLY"
+
+        /** BC-UX-01: a conditional delete found the item no longer checked; it was kept. Terminal. */
+        const val ITEM_NOT_PURCHASED = "ITEM_NOT_PURCHASED"
     }
 }
