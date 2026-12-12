@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BC-UX-01: Produce department (leaf). Outline icon drawn for the app (24 dp grid); no icon library is added. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M12,21c-4.5,0 -8,-3.5 -8,-8 0,-4 3,-7 8,-9 5,2 8,5 8,9 0,4.5 -3.5,8 -8,8zM12,21V9"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+</vector>

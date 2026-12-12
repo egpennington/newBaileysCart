@@ -33,3 +33,7 @@ proofpoints_in_bc_elig_01:
   - PL-PP-WP03-76 (partial)
   - PL-PP-WP03-77 (partial)
   - PL-PP-WP03-84 (partial)
+scope_note_bc_ux_01: "BC-UX-01 (PL implementation authorization 2026-12-11; contract amendment BC-UX-01_ITEMS_DELETE_CONTRACT_AMENDMENT.md): six-department entry, grouped list, Purchased items, Clear purchased (conditional delete), edit, branding and palette. Emulator and FORGE evidence; hosted and physical-device parts deferred."
+proofpoints_in_bc_ux_01:
+  - PL-PP-WP03-89 (partial)
+  - PL-PP-WP03-90 (partial)

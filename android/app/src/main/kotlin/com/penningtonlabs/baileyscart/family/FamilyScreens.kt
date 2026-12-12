@@ -3,6 +3,52 @@ package com.penningtonlabs.baileyscart.family
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import com.penningtonlabs.baileyscart.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -64,24 +110,34 @@ fun FamilyHost(vm: FamilyViewModel) {
             .fillMaxSize()
             .semantics { testTagsAsResourceId = true },
     ) {
-        // BC-ELIG-01: the screen scrolls, so every action (Delete account included, F-1) stays reachable on
-        // short screens and above the keyboard now that Settings also offers "Start your own family".
-        Column(
-            Modifier
-                .safeDrawingPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (vm.banner.isNotEmpty()) Text(vm.banner, style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("banner"))
-            when (val ui = vm.ui) {
-                FamilyUi.Starting -> Text("Starting…")
-                is FamilyUi.SignedOut -> AuthScreen(ui, vm)
-                is FamilyUi.NeedsName -> NameScreen(ui, vm)
-                is FamilyUi.Unverified -> UnverifiedScreen(ui, vm)
-                is FamilyUi.NoFamily -> NoFamilyScreen(ui, vm)
-                is FamilyUi.InFamily -> InFamilyScreen(ui, vm)
-                is FamilyUi.Revoked -> RevokedScreen(ui, vm)
+        // BC-UX-01: the family list has its own layout (header, fixed entry panel, scrolling list,
+        // bottom navigation), so it is not inside the scrolling column used by the other screens.
+        val inFamily = vm.ui as? FamilyUi.InFamily
+        if (inFamily != null) {
+            Column(Modifier.fillMaxSize()) {
+                if (vm.banner.isNotEmpty()) Text(vm.banner, style = MaterialTheme.typography.labelLarge, modifier = Modifier.safeDrawingPadding().testTag("banner"))
+                InFamilyScreen(inFamily, vm)
+            }
+        } else {
+            // BC-ELIG-01: the screen scrolls, so every action (Delete account included, F-1) stays reachable on
+            // short screens and above the keyboard now that Settings also offers "Start your own family".
+            Column(
+                Modifier
+                    .safeDrawingPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (vm.banner.isNotEmpty()) Text(vm.banner, style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("banner"))
+                when (val ui = vm.ui) {
+                    FamilyUi.Starting -> Text("Starting…")
+                    is FamilyUi.SignedOut -> AuthScreen(ui, vm)
+                    is FamilyUi.NeedsName -> NameScreen(ui, vm)
+                    is FamilyUi.Unverified -> UnverifiedScreen(ui, vm)
+                    is FamilyUi.NoFamily -> NoFamilyScreen(ui, vm)
+                    is FamilyUi.InFamily -> Unit // drawn above
+                    is FamilyUi.Revoked -> RevokedScreen(ui, vm)
+                }
             }
         }
         vm.signOutPrompt?.let { SignOutDialog(it, vm) }
@@ -313,100 +369,488 @@ private fun inviteLine(p: InvitePreview): String {
 @Composable
 private fun InFamilyScreen(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
     BackHandler(enabled = ui.page != FamilyPage.LIST) { vm.showPage(FamilyPage.LIST) }
-    TopBar(ui, vm)
-    when (ui.page) {
-        FamilyPage.LIST -> when (val s = ui.screen) {
-            EngineScreen.Opening -> Text("Opening the saved list…")
-            is EngineScreen.Locked -> LockedPanel(s.reason, vm)
-            is EngineScreen.Revoked -> Text("Checking access…")
-            is EngineScreen.Ready -> ListPage(s.view, ui, vm)
+    // BC-UX-01: a compact branded header, the page, and Shopping / Family / Settings at the bottom.
+    Scaffold(
+        topBar = { BrandHeader(ui, vm) },
+        bottomBar = { BottomNav(ui, vm) },
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { padding ->
+        val content = Modifier
+            .padding(padding)
+            .consumeWindowInsets(padding)
+            .imePadding()
+            .fillMaxSize()
+        when (ui.page) {
+            FamilyPage.LIST -> Column(content) {
+                when (val s = ui.screen) {
+                    EngineScreen.Opening -> PagePadding { Text("Opening the saved list…") }
+                    is EngineScreen.Locked -> PagePadding { LockedPanel(s.reason, vm) }
+                    is EngineScreen.Revoked -> PagePadding { Text("Checking access…") }
+                    is EngineScreen.Ready -> ShoppingPage(s.view, ui, vm)
+                }
+                if (ui.message != null) PagePadding { Message(ui.message) }
+            }
+            else -> Column(
+                content.verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                when (ui.page) {
+                    FamilyPage.MEMBERS -> FamilyPageContent(ui, vm)
+                    FamilyPage.INVITE -> InvitePage(ui, vm)
+                    else -> SettingsPage(ui, vm)
+                }
+                Message(ui.message)
+            }
         }
-        FamilyPage.MEMBERS -> MembersPage(ui, vm)
-        FamilyPage.INVITE -> InvitePage(ui, vm)
-        FamilyPage.SETTINGS -> SettingsPage(ui, vm)
     }
-    Message(ui.message)
 }
 
 @Composable
-private fun TopBar(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
+private fun PagePadding(content: @Composable () -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { content() }
+}
+
+/** Bailey the bulldog (the approved R4b artwork, unmodified), the app name, the family and the sync state. */
+@Composable
+private fun BrandHeader(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
     var picking by remember { mutableStateOf(false) }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(ui.familyName ?: "Your family", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).testTag("family_name"))
-        // AC-6: a picker only for people in more than one family.
-        if (ui.families.size > 1) {
-            Column {
-                TextButton(onClick = { picking = true }, modifier = Modifier.testTag("switch_family")) { Text("Switch") }
-                DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
-                    ui.families.forEach { f ->
-                        DropdownMenuItem(
-                            text = { Text((f.displayName ?: "Unnamed family") + if (f.role == "OWNER") " (Owner)" else "") },
-                            onClick = {
-                                picking = false
-                                vm.switchFamily(f.familyId)
-                            },
-                            modifier = Modifier.testTag("family_option:${f.displayName ?: ""}"),
-                        )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(BaileysColors.Forest)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .heightIn(min = 56.dp)
+            .padding(start = 16.dp, end = 12.dp),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(40.dp).clip(CircleShape).background(Color.White),
+        ) {
+            // The launcher foreground keeps the artwork inside its safe zone; drawn larger and clipped
+            // to the circle so Bailey is legible at header size. Aspect ratio is kept (Fit).
+            Image(
+                painter = painterResource(R.mipmap.ic_launcher_foreground),
+                contentDescription = "Bailey the bulldog",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.requiredSize(64.dp).testTag("brand_logo"),
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text("Bailey's Cart", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            val family = ui.familyName ?: "Your family"
+            if (ui.families.size > 1) {
+                // AC-6: a picker only for people in more than one family.
+                Box {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .heightIn(min = 32.dp)
+                            .clickable(role = Role.Button, onClickLabel = "Switch family") { picking = true }
+                            .testTag("switch_family"),
+                    ) {
+                        Text(family, color = BaileysColors.ForestTint, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("family_name"))
+                        Icon(painterResource(R.drawable.ic_chevron_down), contentDescription = null, tint = BaileysColors.ForestTint, modifier = Modifier.size(18.dp))
                     }
+                    DropdownMenu(expanded = picking, onDismissRequest = { picking = false }, modifier = Modifier.semantics { testTagsAsResourceId = true }) {
+                        ui.families.forEach { f ->
+                            DropdownMenuItem(
+                                text = { Text((f.displayName ?: "Unnamed family") + if (f.role == "OWNER") " (Owner)" else "") },
+                                onClick = {
+                                    picking = false
+                                    vm.switchFamily(f.familyId)
+                                },
+                                modifier = Modifier.testTag("family_option:${f.displayName ?: ""}"),
+                            )
+                        }
+                    }
+                }
+            } else {
+                Text(family, color = BaileysColors.ForestTint, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("family_name"))
+            }
+        }
+        (ui.screen as? EngineScreen.Ready)?.let { SyncChip(it.view) }
+    }
+}
+
+/** Compact sync state; the full sentence is the chip's spoken description. */
+@Composable
+private fun SyncChip(view: FamilyView) {
+    val short = when {
+        view.readOnly -> "Read-only"
+        view.connection == Connection.ONLINE && view.pending > 0 -> "${view.pending} waiting"
+        view.connection == Connection.ONLINE -> "Synced"
+        view.connection == Connection.OFFLINE -> "Offline"
+        view.connection == Connection.ERROR -> "Not syncing"
+        else -> "Connecting"
+    }
+    val full = statusLine(view)
+    Text(
+        short,
+        color = Color.White,
+        style = MaterialTheme.typography.labelMedium,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color(0xFF2B6E40))
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .semantics { contentDescription = full }
+            .testTag("sync_chip"),
+    )
+}
+
+@Composable
+private fun BottomNav(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
+    NavigationBar(containerColor = Color.White) {
+        NavItem("Shopping", R.drawable.ic_nav_shopping, "page_list", ui.page == FamilyPage.LIST) { vm.showPage(FamilyPage.LIST) }
+        NavItem("Family", R.drawable.ic_nav_family, "page_members", ui.page == FamilyPage.MEMBERS || ui.page == FamilyPage.INVITE) {
+            vm.showPage(FamilyPage.MEMBERS)
+        }
+        NavItem("Settings", R.drawable.ic_nav_settings, "page_settings", ui.page == FamilyPage.SETTINGS) { vm.showPage(FamilyPage.SETTINGS) }
+    }
+}
+
+@Composable
+private fun RowScope.NavItem(label: String, icon: Int, tag: String, selected: Boolean, onClick: () -> Unit) {
+    NavigationBarItem(
+        selected = selected,
+        onClick = onClick,
+        icon = { Icon(painterResource(icon), contentDescription = null) },
+        label = { Text(label) },
+        modifier = Modifier.testTag(tag),
+    )
+}
+
+/** The Family tab: members, and the owner's way to invite someone. */
+@Composable
+private fun FamilyPageContent(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
+    MembersPage(ui, vm)
+    if (ui.isOwner) {
+        Button(onClick = { vm.showPage(FamilyPage.INVITE) }, modifier = Modifier.testTag("invite")) { Text("Invite someone") }
+    }
+}
+
+// ---- shopping (BC-UX-01) ---------------------------------------------------------------------
+
+@Composable
+private fun ShoppingPage(view: FamilyView, ui: FamilyUi.InFamily, vm: FamilyViewModel) {
+    val layout = ShoppingList.layout(view.items)
+    var purchasedOpen by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<ProjectedItem?>(null) }
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            TrialBanner(view, ui.isOwner)
+            if (view.pending > 0) {
+                val waiting = if (view.readOnly) "${view.pending} change(s) can't be sent while the list is read-only" else "${view.pending} change(s) waiting to sync"
+                Text(waiting, style = MaterialTheme.typography.bodySmall, color = BaileysColors.InkMuted, modifier = Modifier.testTag("pending"))
+            }
+            view.problems.forEach { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("problem")) }
+            if (view.kept.isNotEmpty()) {
+                Text(
+                    KEPT_MESSAGE + " (" + view.kept.joinToString(", ") + ")",
+                    color = BaileysColors.ForestDark,
+                    modifier = Modifier.testTag("kept"),
+                )
+            }
+            view.unreadable?.let { Text("The list can't be shown ($it).", color = MaterialTheme.colorScheme.error) }
+            if (!view.readOnly) EntryPanel(vm)
+        }
+        HorizontalDivider(color = BaileysColors.Line)
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth().testTag("shopping_list"),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
+        ) {
+            layout.departments.forEach { section ->
+                item(key = "dept-${section.category.name}") { DepartmentHeader(section) }
+                item(key = "card-${section.category.name}") {
+                    ItemCard {
+                        section.items.forEachIndexed { i, item ->
+                            if (i > 0) HorizontalDivider(color = BaileysColors.Line)
+                            ItemRow(item, view.readOnly, vm, onEdit = { editing = item })
+                        }
+                    }
+                }
+            }
+            if (layout.purchased.isNotEmpty()) {
+                item(key = "purchased") {
+                    PurchasedSection(layout.purchased, purchasedOpen, view.readOnly, vm, onToggle = { purchasedOpen = !purchasedOpen }, onClear = { confirmClear = true })
+                }
+            }
+            if (layout.isEmpty) {
+                item(key = "empty") {
+                    Text(
+                        "Your list is empty. Type an item and tap its department.",
+                        color = BaileysColors.InkMuted,
+                        modifier = Modifier.fillMaxWidth().padding(24.dp).testTag("empty"),
+                    )
                 }
             }
         }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        PageButton("List", "page_list", ui.page == FamilyPage.LIST) { vm.showPage(FamilyPage.LIST) }
-        PageButton("Members", "page_members", ui.page == FamilyPage.MEMBERS) { vm.showPage(FamilyPage.MEMBERS) }
-        if (ui.isOwner) PageButton("Invite", "invite", ui.page == FamilyPage.INVITE) { vm.showPage(FamilyPage.INVITE) }
-        PageButton("Settings", "page_settings", ui.page == FamilyPage.SETTINGS) { vm.showPage(FamilyPage.SETTINGS) }
+    editing?.let { item -> EditItemSheet(item, vm, onDone = { editing = null }) }
+    if (confirmClear) {
+        val count = layout.purchased.size
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            modifier = Modifier.semantics { testTagsAsResourceId = true },
+            title = { Text(ShoppingList.clearTitle(count)) },
+            text = { Text("They're removed from the family list for everyone. Items still to buy stay on the list.") },
+            confirmButton = {
+                Button(onClick = { confirmClear = false; purchasedOpen = false; vm.clearPurchased() }, modifier = Modifier.testTag("clear_confirm")) { Text("Clear") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }, modifier = Modifier.testTag("clear_cancel")) { Text("Cancel") } },
+        )
     }
 }
 
+/** Type an item, tap its department: it is added there and the field clears for the next item. */
 @Composable
-private fun PageButton(label: String, tag: String, selected: Boolean, onClick: () -> Unit) {
-    if (selected) {
-        Button(onClick = onClick, modifier = Modifier.testTag(tag)) { Text(label) }
-    } else {
-        TextButton(onClick = onClick, modifier = Modifier.testTag(tag)) { Text(label) }
-    }
-}
-
-@Composable
-private fun ListPage(view: FamilyView, ui: FamilyUi.InFamily, vm: FamilyViewModel) {
+private fun EntryPanel(vm: FamilyViewModel) {
     var draft by remember { mutableStateOf("") }
     var draftError by remember { mutableStateOf<String?>(null) }
-    Text(statusLine(view), modifier = Modifier.testTag("status"))
-    TrialBanner(view, ui.isOwner)
-    if (view.pending > 0) {
-        val waiting = if (view.readOnly) "${view.pending} change(s) can't be sent while the list is read-only" else "${view.pending} change(s) waiting to sync"
-        Text(waiting, modifier = Modifier.testTag("pending"))
-    }
-    view.problems.forEach { Text("Not applied — $it", color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("problem")) }
-    view.unreadable?.let { Text("The list can't be shown ($it).", color = MaterialTheme.colorScheme.error) }
-    if (!view.readOnly) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = {
-                    draft = it
-                    draftError = null
-                },
-                label = { Text("Add an item") },
-                singleLine = true,
-                modifier = Modifier.weight(1f).testTag("item_input"),
-            )
-            Button(
-                onClick = {
-                    draftError = vm.add(draft)
-                    if (draftError == null) draft = ""
-                },
-                modifier = Modifier.testTag("add"),
-            ) { Text("Add") }
+    OutlinedTextField(
+        value = draft,
+        onValueChange = {
+            draft = it
+            draftError = null
+        },
+        placeholder = { Text("Add an item, then tap its department") },
+        label = { Text("Grocery item") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        modifier = Modifier.fillMaxWidth().testTag("item_input"),
+    )
+    ShoppingList.departments.chunked(2).forEach { pair ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            pair.forEach { c ->
+                val label = ShoppingList.label(c)
+                OutlinedButton(
+                    onClick = {
+                        draftError = vm.add(draft, c)
+                        draft = ShoppingList.draftAfterAdd(draft, draftError)
+                    },
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = BaileysColors.Mint),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 44.dp)
+                        .semantics { contentDescription = "Add to $label" }
+                        .testTag("add:${c.name}"),
+                ) {
+                    Icon(painterResource(ShoppingList.icon(c)), contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(label)
+                }
+            }
         }
-        Message(draftError)
     }
-    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-        items(view.items, key = { it.itemId.value }) { item -> ItemRow(item, view.readOnly, vm) }
+    Message(draftError)
+}
+
+@Composable
+private fun DepartmentHeader(section: DepartmentSection) {
+    val label = ShoppingList.label(section.category)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .padding(start = 4.dp, top = 14.dp, bottom = 6.dp)
+            .semantics { heading() }
+            .testTag("dept:${section.category.name}"),
+    ) {
+        Icon(painterResource(ShoppingList.icon(section.category)), contentDescription = null, tint = BaileysColors.InkMuted, modifier = Modifier.size(18.dp))
+        Text(label.uppercase(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = BaileysColors.InkMuted)
+        Text("· ${section.items.size}", style = MaterialTheme.typography.labelLarge, color = BaileysColors.InkMuted)
     }
-    if (view.items.isEmpty()) Text("No items yet.", modifier = Modifier.testTag("empty"))
+}
+
+@Composable
+private fun ItemCard(content: @Composable () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White)
+            .border(1.dp, BaileysColors.Line, RoundedCornerShape(12.dp)),
+    ) { content() }
+}
+
+/** One tap anywhere on the row checks the item off (or back on); the ⋮ menu has Edit and Delete. */
+@Composable
+private fun ItemRow(item: ProjectedItem, readOnly: Boolean, vm: FamilyViewModel, onEdit: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("item:${item.name}"),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 52.dp)
+                .toggleable(value = item.checked, enabled = !readOnly, role = Role.Checkbox) { vm.setChecked(item.itemId, it) }
+                .padding(start = 4.dp),
+        ) {
+            Checkbox(checked = item.checked, onCheckedChange = null, enabled = !readOnly, modifier = Modifier.padding(12.dp).testTag("check:${item.name}"))
+            Text(
+                item.name + if (item.sync == SyncMark.PENDING) "  (waiting)" else "",
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.testTag("name:${item.name}"),
+            )
+        }
+        if (!readOnly) {
+            Box {
+                IconButton(onClick = { menu = true }, modifier = Modifier.testTag("menu:${item.name}")) {
+                    Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More actions for ${item.name}", tint = BaileysColors.InkMuted)
+                }
+                // A menu is its own window: expose its test tags too (the harness reads resource IDs).
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.semantics { testTagsAsResourceId = true }) {
+                    DropdownMenuItem(text = { Text("Edit") }, onClick = { menu = false; onEdit() }, modifier = Modifier.testTag("edit:${item.name}"))
+                    DropdownMenuItem(
+                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                        onClick = { menu = false; vm.delete(item.itemId) },
+                        modifier = Modifier.testTag("delete:${item.name}"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Checked items: collapsed by default; unchecking puts the same item back in its department. */
+@Composable
+private fun PurchasedSection(
+    items: List<ProjectedItem>,
+    open: Boolean,
+    readOnly: Boolean,
+    vm: FamilyViewModel,
+    onToggle: () -> Unit,
+    onClear: () -> Unit,
+) {
+    Spacer(Modifier.height(18.dp))
+    ItemCard {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .clickable(role = Role.Button, onClickLabel = if (open) "Hide purchased items" else "Show purchased items", onClick = onToggle)
+                .padding(horizontal = 16.dp)
+                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
+                .testTag("purchased_toggle"),
+        ) {
+            Icon(painterResource(R.drawable.ic_purchased), contentDescription = null, tint = BaileysColors.Forest)
+            Text("Purchased items · ${items.size}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Icon(
+                painterResource(R.drawable.ic_chevron_down),
+                contentDescription = null,
+                tint = BaileysColors.InkMuted,
+                modifier = Modifier.rotate(if (open) 180f else 0f),
+            )
+        }
+        if (open) {
+            items.forEach { item ->
+                HorizontalDivider(color = BaileysColors.Line)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .toggleable(value = true, enabled = !readOnly, role = Role.Checkbox) { vm.putBack(item.itemId) }
+                        .padding(start = 4.dp)
+                        .testTag("purchased:${item.name}"),
+                ) {
+                    Checkbox(checked = true, onCheckedChange = null, enabled = !readOnly, modifier = Modifier.padding(12.dp).testTag("check:${item.name}"))
+                    Column {
+                        Text(
+                            item.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = BaileysColors.InkMuted,
+                            textDecoration = TextDecoration.LineThrough,
+                            modifier = Modifier.testTag("name:${item.name}"),
+                        )
+                        Text(ShoppingList.label(item.category), style = MaterialTheme.typography.bodySmall, color = BaileysColors.InkMuted)
+                    }
+                }
+            }
+            if (!readOnly) {
+                HorizontalDivider(color = BaileysColors.Line)
+                Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.End) {
+                    OutlinedButton(onClick = onClear, modifier = Modifier.heightIn(min = 44.dp).testTag("clear_purchased")) { Text("Clear purchased items") }
+                }
+            }
+        }
+    }
+}
+
+/** Edit an item's name and department; Save sends only what changed. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditItemSheet(item: ProjectedItem, vm: FamilyViewModel, onDone: () -> Unit) {
+    var name by remember(item.itemId) { mutableStateOf(item.name) }
+    var category by remember(item.itemId) { mutableStateOf(item.category) }
+    var error by remember(item.itemId) { mutableStateOf<String?>(null) }
+    ModalBottomSheet(onDismissRequest = onDone, modifier = Modifier.semantics { testTagsAsResourceId = true }) {
+        Column(
+            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 24.dp).imePadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Edit item", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it; error = null },
+                label = { Text("Name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("edit_name"),
+            )
+            Text("Department", style = MaterialTheme.typography.labelLarge, color = BaileysColors.InkMuted)
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ShoppingList.departments.chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { c ->
+                            val selected = c == category
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 44.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(if (selected) 2.dp else 1.dp, if (selected) BaileysColors.Forest else BaileysColors.Line, RoundedCornerShape(10.dp))
+                                    .background(if (selected) BaileysColors.Mint else Color.White)
+                                    .selectable(selected = selected, role = Role.RadioButton) { category = c }
+                                    .padding(horizontal = 8.dp)
+                                    .testTag("edit_dept:${c.name}"),
+                            ) {
+                                RadioButton(selected = selected, onClick = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(ShoppingList.label(c))
+                            }
+                        }
+                    }
+                }
+            }
+            Message(error)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDone, modifier = Modifier.testTag("edit_cancel")) { Text("Cancel") }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        error = vm.edit(item, name, category)
+                        if (error == null) onDone()
+                    },
+                    modifier = Modifier.testTag("edit_save"),
+                ) { Text("Save") }
+            }
+        }
+    }
 }
 
 /** R1b: the owner's trial countdown, and the read-only notice for everyone (AC: preserve the 21-day trial). */
@@ -424,26 +868,6 @@ private fun TrialBanner(view: FamilyView, isOwner: Boolean) {
     if (!isOwner) return
     val days = ((until - System.currentTimeMillis() + DAY_MS - 1) / DAY_MS).coerceAtLeast(0)
     Text(if (days == 1L) "Trial: 1 day left" else "Trial: $days days left", modifier = Modifier.testTag("trial_banner"))
-}
-
-@Composable
-private fun ItemRow(item: ProjectedItem, readOnly: Boolean, vm: FamilyViewModel) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().testTag("item:${item.name}"),
-    ) {
-        Checkbox(
-            checked = item.checked,
-            onCheckedChange = { vm.setChecked(item.itemId, it) },
-            enabled = !readOnly,
-            modifier = Modifier.testTag("check:${item.name}"),
-        )
-        Text(
-            item.name + if (item.sync == SyncMark.PENDING) "  (waiting)" else "",
-            modifier = Modifier.weight(1f).testTag("name:${item.name}"),
-        )
-        if (!readOnly) TextButton(onClick = { vm.delete(item.itemId) }, modifier = Modifier.testTag("delete:${item.name}")) { Text("Delete") }
-    }
 }
 
 /** AC-2: names and roles only; never emails or account IDs. R2: the owner can remove a member. */

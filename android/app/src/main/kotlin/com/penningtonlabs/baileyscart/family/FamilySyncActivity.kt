@@ -6,7 +6,6 @@ import android.net.Network
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.material3.MaterialTheme
 import androidx.lifecycle.ViewModelProvider
 
 /**
@@ -30,12 +29,12 @@ class FamilySyncActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (!FamilyFirebase.environment.configured) {
             FamilySyncRuntime.trace("op=SERVICE_UNAVAILABLE")
-            setContent { MaterialTheme { ServiceUnavailableScreen() } }
+            setContent { BaileysTheme { ServiceUnavailableScreen() } }
             return
         }
         val model = ViewModelProvider(this)[FamilyViewModel::class.java]
         vm = model
-        setContent { MaterialTheme { FamilyHost(model) } }
+        setContent { BaileysTheme { FamilyHost(model) } }
         // A link that started the activity (not on re-creation after rotation: it was handled then).
         if (savedInstanceState == null) handleLink(intent)
     }
