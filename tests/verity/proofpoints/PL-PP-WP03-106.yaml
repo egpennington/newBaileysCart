@@ -1,0 +1,28 @@
+# New in NC-INTEGRITY-01 (PL authorization 2026-12-15).
+id: PL-PP-WP03-106
+name: "Negative-control verdicts are bound to the intended test: CAUGHT only for a genuine failure of that test; a surviving mutation is MISSED; setup failures, cancellations, unrelated failures, stale results and unapplied mutations are INVALID; restoration is verified by SHA-256"
+feature: "scripts/nc/nc-runner.mjs, scripts/nc/nc-verdict.mjs"
+suite: PS-RETENTION
+risk: high
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "NC-INTEGRITY-01 (local; FORGE self-tests run scripts/forge/tests/nc-runner.test.mjs)"
+slice_coverage: "PARTIAL. Local evidence only; FORGE and GAI pending"
+preconditions:
+  - "develop@7f6b172 (FORGE-CLASS-01 merged)"
+steps:
+  - "FORGE self-test nc-runner.test.mjs: real node --test runs with JUnit results (CAUGHT, MISSED, cancelled, setup failure, unrelated failure, wrong assertion, stale results, unapplied mutation, output detector) and pure verdict rules (exit 0 never CAUGHT; Gradle assertion types; ambiguity; crashes)"
+  - "Compatibility: NC-280 and NC-281 rerun through the hardened runner against develop@7f6b172"
+  - "Negative control NC-282 (verdict logic reverted to 'any failure of the named test')"
+  - "Targeted retrospective audit of the CAUGHT records of retention, deletion, eligibility and revocation, and data-preservation controls"
+expected:
+  - "Every check passes; NC-282 is caught through the intended test, its file restored and confirmed by SHA-256"
+evidence:
+  - "C:/dev/nc-integrity-01-evidence/"
+depths:
+  D1: "PASS: nc-runner.test.mjs 15/15 (local/nc-runner-test-attempt2.log; attempt 1 10/15 before the NODE_TEST_CONTEXT fix, kept)"
+  D2: "PASS: NC-280 and NC-281 CAUGHT through the hardened runner, bound to PL-PP-WP03-100 and PL-PP-WP03-1 (local/compat/); NC-282 CAUGHT and restored (local/nc282/); retrospective audit: 136 critical CAUGHT records, none affected (audit/)"
+  D3: "PENDING: FORGE"
+  D4: "PENDING: GAI independent verification"
+status: "PARTIAL: local D1/D2 PASS; FORGE D3 and GAI D4 pending"

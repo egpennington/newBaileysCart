@@ -36,3 +36,6 @@ proofpoints_in_bc_ret_01:
   - PL-PP-WP03-99 (partial)
   - PL-PP-WP03-100 (partial)
   - PL-PP-WP03-104 (partial)
+scope_note_nc_integrity_01: "NC-INTEGRITY-01 (PL authorization 2026-12-15): the negative-control runner binds verdicts to the intended test; CipherMuse made it blocking for idempotency cleanup activation (BC-RET-01-ACTIVATION)."
+proofpoints_in_nc_integrity_01:
+  - PL-PP-WP03-106 (partial)
