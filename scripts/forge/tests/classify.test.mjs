@@ -41,7 +41,9 @@ before(() => {
     'docs/decisions/DECISION_REGISTER.md',
     'docs/wp03/evidence/EVIDENCE_MANIFEST.md',
     'tests/verity/proofpoints/PL-PP-WP03-33.yaml',
+    'tests/verity/proofpoints/PL-PP-WP03-100.yaml',
     'tests/verity/suites/PS-BILLING-LIFECYCLE.yaml',
+    'scripts/forge/classify.mjs',
     'backend/functions/src/index.ts',
     'backend/functions/test/unit/a.test.ts',
     'backend/functions/package-lock.json',
@@ -121,6 +123,43 @@ describe('allowlist rules', () => {
     }
   });
 
+  test('three-digit ProofPoint IDs are FAST-eligible; malformed IDs are not (FORGE-CLASS-01; NC-280 detector)', () => {
+    for (const p of [
+      'tests/verity/proofpoints/PL-PP-WP03-10.yaml',
+      'tests/verity/proofpoints/PL-PP-WP03-99.yaml',
+      'tests/verity/proofpoints/PL-PP-WP03-100.yaml',
+      'tests/verity/proofpoints/PL-PP-WP03-105.yaml',
+      'tests/verity/proofpoints/PL-PP-WP03-999.yaml',
+      'tests/verity/proofpoints/PL-PP-WP03-100b.yaml',
+    ]) {
+      assert.equal(ruleFor(p), 'verity-proofpoint', p);
+    }
+    for (const p of [
+      'tests/verity/proofpoints/PL-PP-WP03-1.yaml',
+      'tests/verity/proofpoints/PL-PP-WP03-1000.yaml',
+      'tests/verity/proofpoints/PL-PP-WP03-10000.yaml',
+      'tests/verity/proofpoints/PL-PP-WP3-100.yaml',
+      'tests/verity/proofpoints/PL-PP-WP003-100.yaml',
+      'tests/verity/proofpoints/PL-PP-WPAB-100.yaml',
+      'tests/verity/proofpoints/PL-PP-WP03--100.yaml',
+      'tests/verity/proofpoints/PL-PP-WP03-1O0.yaml',
+      'tests/verity/proofpoints/PL-PP-WP03-10a0.yaml',
+      'tests/verity/proofpoints/PL-PP-WP03-100B.yaml',
+      'tests/verity/proofpoints/PL-PP-WP03-100bc.yaml',
+      'tests/verity/proofpoints/PL-PP-WP03-100.yml',
+      'tests/verity/proofpoints/PL-PP-WP03-100.yaml.bak',
+      'tests/verity/proofpoints/PL-PP-WP03-100 .yaml',
+      'tests/verity/proofpoints/PL-PP-WP03-١٠٠.yaml',
+      'tests/verity/proofpoints/pl-pp-wp03-100.yaml',
+      'tests/verity/proofpoints/sub/PL-PP-WP03-100.yaml',
+      'tests/verity/PL-PP-WP03-100.yaml',
+      'docs/PL-PP-WP03-100.yaml',
+      'scripts/forge/PL-PP-WP03-100.yaml',
+    ]) {
+      assert.equal(ruleFor(p), null, JSON.stringify(p));
+    }
+  });
+
   test('change type and mode', () => {
     const e = (status, oldMode, newMode, p = 'docs/a.md') => ({ status, oldMode, newMode, path: p });
     assert.equal(classifyEntries([e('M', '100644', '100644')]).path, FAST);
@@ -161,6 +200,31 @@ describe('real git histories', () => {
       write('tests/verity/proofpoints/PL-PP-WP03-40.yaml');
     }), FAST);
     all(scenario('newdoc', () => write('docs/specs/R-04/CODI_NEW_v1.0.md')), FAST);
+  });
+  test('three-digit ProofPoints alone, or with two-digit ProofPoints and docs (the PR #59 shape) -> FAST', () => {
+    all(scenario('pp3', () => write('tests/verity/proofpoints/PL-PP-WP03-100.yaml')), FAST);
+    all(scenario('pp3new', () => write('tests/verity/proofpoints/PL-PP-WP03-106.yaml')), FAST);
+    all(scenario('pp59', () => {
+      write('docs/decisions/DECISION_REGISTER.md');
+      write('docs/wp00/evidence/bc-ret-01/README.md');
+      write('tests/verity/proofpoints/PL-PP-WP03-33.yaml');
+      write('tests/verity/proofpoints/PL-PP-WP03-100.yaml');
+    }), FAST);
+  });
+  test('three-digit ProofPoint with production code, the classifier or the workflow; deleted or executable -> FULL', () => {
+    for (const p of ['backend/functions/src/index.ts', 'android/app/src/main/Main.kt', 'scripts/forge/classify.mjs', '.github/workflows/forge-wp00.yml']) {
+      all(scenario(`pp3-mixed-${p.replace(/[^a-z0-9]/gi, '-')}`, () => {
+        write('tests/verity/proofpoints/PL-PP-WP03-100.yaml');
+        write(p);
+      }), FULL, /not on the FAST allowlist/);
+    }
+    all(scenario('pp3-malformed', () => write('tests/verity/proofpoints/PL-PP-WP03-1000.yaml')), FULL, /not on the FAST allowlist/);
+    all(scenario('pp3-del', () => git(['rm', '-q', 'tests/verity/proofpoints/PL-PP-WP03-100.yaml'])), FULL, /change type D/);
+    all(scenario('pp3-chmod', () => {
+      git(['update-index', '--chmod=+x', 'tests/verity/proofpoints/PL-PP-WP03-100.yaml']);
+      git(['commit', '-q', '-m', 'chmod']);
+      return 'committed';
+    }), FULL, /mode 100644->100755/);
   });
   test('backend, Android, workflow, scripts, lockfile, rules, unfamiliar path -> FULL', () => {
     for (const p of [
