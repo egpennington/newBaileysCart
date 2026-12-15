@@ -46,6 +46,13 @@ interface FamilyEnvironment {
 
     /** Diagnostic trace (outcome classes only; never list contents, names, emails, tokens or uids). */
     fun trace(line: String)
+
+    /**
+     * BC-RET-01: the wall clock that stamps and ages offline operations (Operation Packraft). Customer
+     * builds use the device clock unchanged. Only the debug emulator environment may shift it, for the
+     * D3 journey (PL P-5); scripts/check-release-isolation.sh proves that code is absent from release.
+     */
+    fun nowMillis(): Long = System.currentTimeMillis()
 }
 
 /** The build has no usable backend (for example a hosted build before a project is approved). Fail closed. */

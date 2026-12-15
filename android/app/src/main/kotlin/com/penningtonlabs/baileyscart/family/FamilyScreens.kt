@@ -559,6 +559,9 @@ private fun ShoppingPage(view: FamilyView, ui: FamilyUi.InFamily, vm: FamilyView
                     modifier = Modifier.testTag("kept"),
                 )
             }
+            if (view.expired) {
+                Text(EXPIRED_MESSAGE, color = BaileysColors.ForestDark, modifier = Modifier.testTag("expired_notice"))
+            }
             view.unreadable?.let { Text("The list can't be shown ($it).", color = MaterialTheme.colorScheme.error) }
             if (!view.readOnly) EntryPanel(vm)
         }

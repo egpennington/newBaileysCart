@@ -59,7 +59,7 @@ async function withMember(): Promise<{ MOM: string; JOE: string; F: string }> {
   await adminAuth.createUser({ uid: JOE }).catch(() => undefined);
   const code = (await createInvite(verified(MOM), { apiVersion: V, opId: newOpId(), familyId: F, familyEpoch: 1 })).data.code;
   await acceptInvite(verified(JOE), { apiVersion: V, opId: newOpId(), code });
-  await addItem(verified(JOE), { apiVersion: V, opId: newOpId(), familyId: F, familyEpoch: 1, itemId: randomUUID(), name: "Milk", category: "DAIRY" });
+  await addItem(verified(JOE), { apiVersion: V, opId: newOpId(), familyId: F, familyEpoch: 1, itemId: randomUUID(), name: "Milk", category: "DAIRY", operationCreatedAtMs: clock.nowMillis() });
   return { MOM, JOE, F };
 }
 
@@ -90,7 +90,7 @@ describe("NOT_OFFERED provider: owner deletion works; anything but the explicit 
     assert.equal((await state(`families/${F}`))?.["lifecycleState"], "DELETION_PENDING");
     const caseId = (await state(`families/${F}`))?.["closureCaseId"] as string;
     assert.equal((await state(`closureCases/${caseId}`))?.["liabilitySource"], "NOT_OFFERED");
-    await expectDomainError(addItem(verified(JOE), { apiVersion: V, opId: newOpId(), familyId: F, familyEpoch: 1, itemId: randomUUID(), name: "Eggs", category: "DAIRY" }), "FAMILY_DELETION_PENDING");
+    await expectDomainError(addItem(verified(JOE), { apiVersion: V, opId: newOpId(), familyId: F, familyEpoch: 1, itemId: randomUUID(), name: "Eggs", category: "DAIRY", operationCreatedAtMs: clock.nowMillis() }), "FAMILY_DELETION_PENDING");
   });
 
   const variants: ReadonlyArray<readonly [string, Record<string, unknown> | null]> = [

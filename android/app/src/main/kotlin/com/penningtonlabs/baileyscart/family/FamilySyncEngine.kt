@@ -60,10 +60,18 @@ data class FamilyView(
      * (ITEM_NOT_PURCHASED). Shown once with [KEPT_MESSAGE]; cleared by the next change on this phone.
      */
     val kept: List<String> = emptyList(),
+    /**
+     * BC-RET-01 (Operation Packraft): unsent changes 21 days old or more expired and were not sent. Shown
+     * once with [EXPIRED_MESSAGE]; cleared by the next change on this phone. No history is kept.
+     */
+    val expired: Boolean = false,
 )
 
 /** BC-UX-01 (PL-approved wording): a Clear purchased kept an item someone put back on the list. */
 const val KEPT_MESSAGE = "Kept on the list: someone in your family put it back."
+
+/** BC-RET-01 (PL P-4, CipherMuse wording): pending offline changes reached 21 days and expired. */
+const val EXPIRED_MESSAGE = "Some older offline changes have expired. Check your shopping list and add anything you still need."
 
 sealed interface EngineScreen {
     data object Opening : EngineScreen
@@ -141,6 +149,7 @@ class FamilySyncEngine(
     private var retryDelay = INITIAL_BACKOFF_MS
     private var problem: String? = null
     private var kept: List<String> = emptyList()
+    private var expiredNotice = false
     private var access: AccessState = initialAccess
 
     val isClosed: Boolean get() = closed.get()
@@ -198,8 +207,8 @@ class FamilySyncEngine(
     /** BC-UX-01: one tap on a department button adds the item to that department. */
     fun add(name: ItemName, category: Category = Category.MISC) = submit {
         if (refusedReadOnly()) return@submit
-        kept = emptyList()
-        mutate { ob -> ob.enqueue(OpId.random(), ob.key, ob.currentEpoch, ItemCommand.Add(ItemId.random(), name, category)) }
+        clearNotices()
+        mutate { ob -> ob.enqueue(OpId.random(), ob.key, ob.currentEpoch, ItemCommand.Add(ItemId.random(), name, category), createdAtMillis = clock()) }
     }
 
     /**
@@ -209,9 +218,9 @@ class FamilySyncEngine(
     fun edit(itemId: ItemId, name: ItemName?, category: Category?) = submit {
         if (name == null && category == null) return@submit
         if (refusedReadOnly()) return@submit
-        kept = emptyList()
+        clearNotices()
         val image = currentItems().firstOrNull { it.itemId == itemId }?.let { ItemImage(it.itemId, it.name, it.category) }
-        mutate { ob -> ob.enqueue(OpId.random(), ob.key, ob.currentEpoch, ItemCommand.Edit(itemId, name, category), image) }
+        mutate { ob -> ob.enqueue(OpId.random(), ob.key, ob.currentEpoch, ItemCommand.Edit(itemId, name, category), image, createdAtMillis = clock()) }
     }
 
     /**
@@ -222,14 +231,15 @@ class FamilySyncEngine(
      */
     fun clearPurchased() = submit {
         if (refusedReadOnly()) return@submit
-        kept = emptyList()
+        clearNotices()
         val purchased = currentItems().filter { it.checked }
         if (purchased.isEmpty()) return@submit
+        val createdAt = clock()
         mutate { start ->
             var ob = start
             for (item in purchased) {
                 val image = ItemImage(item.itemId, item.name, item.category)
-                when (val t = ob.enqueue(OpId.random(), ob.key, ob.currentEpoch, ItemCommand.Delete(item.itemId, ifChecked = true), image)) {
+                when (val t = ob.enqueue(OpId.random(), ob.key, ob.currentEpoch, ItemCommand.Delete(item.itemId, ifChecked = true), image, createdAtMillis = createdAt)) {
                     is Transition.Applied -> ob = t.outbox
                     is Transition.Unchanged -> Unit
                     is Transition.Refused -> return@mutate t
@@ -242,10 +252,10 @@ class FamilySyncEngine(
     /** An explicit value, never a toggle (Rev 2 section 4). */
     fun setChecked(itemId: ItemId, checked: Boolean) = submit {
         if (refusedReadOnly()) return@submit
-        kept = emptyList()
+        clearNotices()
         // The image only labels a later rejection (for example ITEM_DELETED) once the item is gone.
         val image = currentItems().firstOrNull { it.itemId == itemId }?.let { ItemImage(it.itemId, it.name, it.category) }
-        mutate { ob -> ob.enqueue(OpId.random(), ob.key, ob.currentEpoch, ItemCommand.Edit(itemId, null, null, checked), image) }
+        mutate { ob -> ob.enqueue(OpId.random(), ob.key, ob.currentEpoch, ItemCommand.Edit(itemId, null, null, checked), image, createdAtMillis = clock()) }
     }
 
     /**
@@ -256,10 +266,10 @@ class FamilySyncEngine(
 
     fun delete(itemId: ItemId) = submit {
         if (refusedReadOnly()) return@submit
-        kept = emptyList()
+        clearNotices()
         val shown = currentItems().firstOrNull { it.itemId == itemId }
         val image = shown?.let { ItemImage(it.itemId, it.name, it.category) }
-        mutate { ob -> ob.enqueue(OpId.random(), ob.key, ob.currentEpoch, ItemCommand.Delete(itemId), image) }
+        mutate { ob -> ob.enqueue(OpId.random(), ob.key, ob.currentEpoch, ItemCommand.Delete(itemId), image, createdAtMillis = clock()) }
     }
 
     /** Locked screen "Try again": reopen the store without changing anything on disk. */
@@ -608,6 +618,7 @@ class FamilySyncEngine(
         if (!visible || !verified || inFlight || revoked) return
         // R1b: nothing is sent while read-only; the server would refuse it anyway.
         if (!access.writableAt(clock())) return
+        expireAged()
         val ob = outbox ?: return
         when (val d = ob.dispatchNext()) {
             is Dispatch.Idle -> persist(ob, d.outbox)
@@ -657,6 +668,8 @@ class FamilySyncEngine(
                         applyTransition(ob.recordRejected(ob.key, op.opId, ServerErrorCode(result.code)))
                         // BC-UX-01: terminal, never retried; the item stays on the list from server state.
                         if (result.code == ITEM_NOT_PURCHASED) kept = kept + label(op, emptyMap())
+                        // BC-RET-01: the server found it 21 days old or more; nothing was applied. Terminal.
+                        if (result.code == OPERATION_EXPIRED) expiredNotice = true
                         render()
                         flush()
                     }
@@ -724,18 +737,51 @@ class FamilySyncEngine(
 
     private fun render() {
         if (revoked) return
+        expireAged()
         val ob = outbox ?: return
         // The read model is not epoch-scoped; the saved copy is re-tagged to the current epoch for display.
         val snap = (snapshot ?: ServerSnapshot(ob.key, ob.currentEpoch, emptyList())).copy(epoch = ob.currentEpoch)
         val names = snap.items.associate { it.itemId to it.name }
         // A kept item (ITEM_NOT_PURCHASED) is the intended outcome, not a problem: it is shown once via [kept].
-        val problems = ob.attention.filter { it.rejection?.code != ITEM_NOT_PURCHASED }
+        // BC-RET-01: expired changes (and the changes that depended on them) are covered by the one notice.
+        val problems = ob.attention.filter { it.rejection?.code != ITEM_NOT_PURCHASED && !expiredChain(ob, it) }
             .map { problemText(it, label(it, names)) } + listOfNotNull(problem)
         val view = when (val p = ListProjector.project(snap, renderable(ob))) {
             is ProjectionResult.Projected -> FamilyView(familyId, p.projection.items, connection, lastSynced, pendingCount(ob), problems)
             is ProjectionResult.Refused -> FamilyView(familyId, emptyList(), connection, lastSynced, pendingCount(ob), problems, p.reason.name)
-        }.copy(readOnly = !access.writableAt(clock()), writableUntilMillis = access.writableUntilMillis, kept = kept)
+        }.copy(readOnly = !access.writableAt(clock()), writableUntilMillis = access.writableUntilMillis, kept = kept, expired = expiredNotice)
         emit(EngineScreen.Ready(view))
+    }
+
+    /**
+     * BC-RET-01 (Operation Packraft): park every unsent operation that has reached 21 days (or has no known
+     * age) before anything is sent or shown. The server snapshot is untouched, so the list falls back to the
+     * family's current values; a committed item stays. Persisted like every other outbox change.
+     */
+    private fun expireAged() {
+        val ob = outbox ?: return
+        val t = ob.expireAged(clock())
+        if (t is Transition.Applied && persist(ob, t.outbox)) {
+            expiredNotice = true
+            trace("op=EXPIRED count=${t.outbox.operations.count { it.state == OpState.QUARANTINED_AGED } - ob.operations.count { it.state == OpState.QUARANTINED_AGED }}")
+        }
+    }
+
+    /** An expired operation, or one blocked (transitively) behind one. */
+    private fun expiredChain(ob: FamilyOutbox, op: OutboxOperation): Boolean {
+        var cur: OutboxOperation? = op
+        val seen = HashSet<OpId>()
+        while (cur != null && seen.add(cur.opId)) {
+            if (cur.state == OpState.QUARANTINED_AGED || cur.rejection?.code == OPERATION_EXPIRED) return true
+            if (cur.state != OpState.BLOCKED_DEPENDENCY) return false
+            cur = cur.dependsOn?.let { ob.operation(it) }
+        }
+        return false
+    }
+
+    private fun clearNotices() {
+        kept = emptyList()
+        expiredNotice = false
     }
 
     /**
@@ -783,5 +829,8 @@ class FamilySyncEngine(
 
         /** BC-UX-01: a conditional delete found the item no longer checked; it was kept. Terminal. */
         const val ITEM_NOT_PURCHASED = "ITEM_NOT_PURCHASED"
+
+        /** BC-RET-01: the server refused an operation 21 days old or more; nothing was applied. Terminal. */
+        const val OPERATION_EXPIRED = "OPERATION_EXPIRED"
     }
 }

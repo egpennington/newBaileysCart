@@ -75,7 +75,7 @@ async function list(c: Client, familyId: string): Promise<Record<string, ListedI
 let A: Client;
 let B: Client;
 let F1 = "";
-const base = () => ({ apiVersion: V, opId: newOpId(), familyId: F1, familyEpoch: 1 });
+const base = () => ({ apiVersion: V, opId: newOpId(), familyId: F1, familyEpoch: 1, operationCreatedAtMs: Date.now() });
 
 before(async () => {
   await clearFirestore();
@@ -83,7 +83,7 @@ before(async () => {
   A = await newClient("a");
   B = await newClient("b");
   F1 = (await call<{ familyId: string }>(A, "familiesCreate", { apiVersion: V, opId: newOpId(), payload: {} })).familyId;
-  const inv = await call<{ code: string | null }>(A, "invitesCreate", { ...base() });
+  const inv = await call<{ code: string | null }>(A, "invitesCreate", { apiVersion: V, opId: newOpId(), familyId: F1, familyEpoch: 1 });
   assert.ok(inv.code !== null);
   await call(B, "invitesAccept", { apiVersion: V, opId: newOpId(), code: inv.code });
 });

@@ -39,15 +39,15 @@ let F1 = "";
 let F2 = "";
 
 const addReq = (familyId: string, itemId: string, name: string, category = "MISC") => ({
-  apiVersion: V, opId: newOpId(), familyId, familyEpoch: 1, itemId, name, category,
+  apiVersion: V, opId: newOpId(), familyId, familyEpoch: 1, itemId, name, category, operationCreatedAtMs: clock.nowMillis(),
 });
 const check = (familyId: string, itemId: string, checked: boolean) => ({
-  apiVersion: V, opId: newOpId(), familyId, familyEpoch: 1, itemId, patch: { checked },
+  apiVersion: V, opId: newOpId(), familyId, familyEpoch: 1, itemId, patch: { checked }, operationCreatedAtMs: clock.nowMillis(),
 });
 const clearReq = (familyId: string, itemId: string, opId = newOpId()) => ({
-  apiVersion: V, opId, familyId, familyEpoch: 1, itemId, ifChecked: true,
+  apiVersion: V, opId, familyId, familyEpoch: 1, itemId, ifChecked: true, operationCreatedAtMs: clock.nowMillis(),
 });
-const plainDelete = (familyId: string, itemId: string) => ({ apiVersion: V, opId: newOpId(), familyId, familyEpoch: 1, itemId });
+const plainDelete = (familyId: string, itemId: string) => ({ apiVersion: V, opId: newOpId(), familyId, familyEpoch: 1, itemId, operationCreatedAtMs: clock.nowMillis() });
 
 async function listItem(familyId: string, itemId: string) {
   return (await db.doc(`families/${familyId}/listItems/${itemId}`).get()).data();

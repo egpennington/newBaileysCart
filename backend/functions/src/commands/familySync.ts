@@ -36,6 +36,7 @@ import type { FamilyMutationRequest, ItemCategory, ItemPatch } from "../contract
 import type { Clock } from "../domain/clock.js";
 import { toRfc3339 } from "../domain/clock.js";
 import { accessModeFor } from "../domain/family.js";
+import { checkOperationAge } from "../domain/operationAge.js";
 import { IDEMPOTENCY_RETENTION_MS, idempotencyKey, requestHash } from "../persistence/idempotency.js";
 import { familyLifecycleFrom } from "../persistence/lifecycleStore.js";
 import type { FamilyLifecycle } from "../persistence/lifecycleStore.js";
@@ -221,7 +222,7 @@ type ItemDecision =
   | { readonly kind: "WRITE"; readonly item: StoredItem; readonly authoritative: Record<string, unknown>; readonly create: boolean };
 
 /** Shared commit for the four item commands: authoritative record, read model, listMeta, idempotency. */
-function itemHandler<R extends FamilyMutationRequest & { readonly itemId: string }>(
+function itemHandler<R extends FamilyMutationRequest & { readonly itemId: string; readonly operationCreatedAtMs: number }>(
   deps: SyncDeps,
   command: string,
   parse: (data: unknown) => { request: R; raw: Record<string, unknown> },
@@ -240,6 +241,12 @@ function itemHandler<R extends FamilyMutationRequest & { readonly itemId: string
         const nowMillis = deps.clock.nowMillis();
         const gate = await gateMemberMutation<ItemData>(db, tx, actor, command, hash, request, [itemRef], nowMillis);
         if (gate.kind === "REPLAY") return gate.response;
+
+        // BC-RET-01 (Operation Packraft): only now, after authorization and a committed-reply replay, is the
+        // operation's age judged against server time. A refusal writes nothing (no idempotency record either).
+        const age = checkOperationAge(request.operationCreatedAtMs, nowMillis);
+        if (age === "FUTURE") throw new DomainError("VALIDATION_FAILED", { field: "operationCreatedAtMs", reason: "IN_THE_FUTURE" });
+        if (age === "EXPIRED") throw new DomainError("OPERATION_EXPIRED");
 
         const decision = decide(request, storedItemFrom(gate.extra[0]));
         const now = Timestamp.fromMillis(nowMillis);

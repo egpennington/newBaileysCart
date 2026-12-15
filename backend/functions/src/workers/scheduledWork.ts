@@ -26,6 +26,8 @@ import { overdueDeletionWork, runAccountDeletionWork, runPurgeWork } from "./del
 import type { WorkerDeps } from "./lifecycleWorkers.js";
 import { processRecoveryDeadline } from "./lifecycleWorkers.js";
 import { expireEligibilityRecords, recoverUnpayableReservations } from "./eligibilityWorkers.js";
+import type { RetentionReport } from "./retentionWorkers.js";
+import { retentionLogFields, runRetentionWork } from "./retentionWorkers.js";
 
 /** Records per collection per tick. 4 ticks an hour x 50 = 200 an hour, far above closed-test volume. */
 export const TICK_LIMIT = 50;
@@ -83,6 +85,8 @@ export interface LifecycleTickReport {
   readonly eligibilityFailed: number;
   /** BC-ELIG-01 G-02: unpayable NOT_OFFERED reservation recovery outcomes. */
   readonly reservations: Readonly<Record<string, number>>;
+  /** BC-RET-01: physical retention cleanup (G-08 categories and D-L1 closed-family records). */
+  readonly retention: RetentionReport;
   readonly durationMs: number;
 }
 
@@ -105,6 +109,7 @@ export async function runLifecycleTick(deps: LifecycleTickDeps): Promise<Lifecyc
   const overdue = await overdueDeletionWork({ db: deps.db, clock: deps.clock, ...(deps.log ? { log: deps.log } : {}) });
   const reservations = await recoverUnpayableReservations({ db: deps.db, clock: deps.clock });
   const eligibility = await expireEligibilityRecords({ db: deps.db, clock: deps.clock });
+  const retention = await runRetentionWork({ db: deps.db, clock: deps.clock });
   const report: LifecycleTickReport = {
     recovery: tally(outcomes),
     overduePurgeJobs: overdue.purgeJobs.length,
@@ -113,6 +118,7 @@ export async function runLifecycleTick(deps: LifecycleTickDeps): Promise<Lifecyc
     eligibilityOverdue: eligibility.overdue,
     eligibilityFailed: eligibility.failed,
     reservations: tally(reservations),
+    retention,
     durationMs: Math.max(0, deps.clock.nowMillis() - started),
   };
   (deps.tickLog ?? infoLog)("scheduled-work", {
@@ -124,6 +130,7 @@ export async function runLifecycleTick(deps: LifecycleTickDeps): Promise<Lifecyc
     eligibilityOverdue: report.eligibilityOverdue,
     eligibilityFailed: report.eligibilityFailed,
     ...flatten("reservations", report.reservations),
+    ...retentionLogFields(report.retention),
     durationMs: report.durationMs,
   });
   return report;

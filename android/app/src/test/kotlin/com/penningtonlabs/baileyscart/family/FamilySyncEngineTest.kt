@@ -724,4 +724,147 @@ class FamilySyncEngineTest {
         assertEquals("the queued clear never reaches the server", 0, backend.sends.size)
         assertEquals(1, (screens.last() as EngineScreen.Revoked).unsent)
     }
+
+    // ---- BC-RET-01: Operation Packraft and Operation Detector (PL-PP-WP03-101, engine level) ----------
+
+    private val day = 86_400_000L
+
+    /** Dad adds Milk while offline (the session check can't reach the server). */
+    private fun offlineWithMilk(): Pair<FamilySyncEngine, Long> {
+        val e = engine()
+        e.onVisible()
+        backend.answerSession(CallResult.Unreachable)
+        val createdAt = now
+        e.add(name("Milk"))
+        assertEquals(0, backend.sends.size)
+        return e to createdAt
+    }
+
+    @Test
+    fun packraftA_milkAddedOfflineSyncsAfterTenDaysWithItsOriginalCreationTime() {
+        val (e, createdAt) = offlineWithMilk()
+        now += 10 * day
+        e.onNetworkAvailable()
+        backend.answerSession(member)
+        assertEquals(1, backend.sends.size)
+        assertEquals(createdAt, backend.sends[0].first.createdAtMillis)
+        assertFalse(view().expired)
+    }
+
+    @Test
+    fun packraftB_milkAddedOfflineExpiresAt21DaysIsNeverSentAndOneNoticeIsShown() {
+        val (e, _) = offlineWithMilk()
+        now += 21 * day
+        e.onNetworkAvailable()
+        backend.answerSession(member)
+        assertEquals("an expired change is never sent", 0, backend.sends.size)
+        assertTrue(view().expired)
+        assertEquals("covered by the one notice, not listed as problems", emptyList<String>(), view().problems)
+        assertEquals(0, view().pending)
+        assertEquals(emptyList<String>(), view().items.map { it.name })
+        assertEquals(OpState.QUARANTINED_AGED, stores.outbox!!.operations.single().state)
+        // Dad still needs Milk: he adds it again, the notice goes, and the new change is sent.
+        e.add(name("Milk"))
+        assertFalse(view().expired)
+        assertEquals(1, backend.sends.size)
+        assertEquals(now, backend.sends[0].first.createdAtMillis)
+    }
+
+    @Test
+    fun expiryIsVisibleWhileStillOffline() {
+        val (e, _) = offlineWithMilk()
+        now += 21 * day
+        e.onHidden()
+        e.onVisible() // reopening the list while still out of coverage
+        assertTrue(view().expired)
+        assertEquals(emptyList<String>(), view().items.map { it.name })
+    }
+
+    @Test
+    fun restartingTheAppDoesNotResetTheAge() {
+        val (first, createdAt) = offlineWithMilk()
+        first.close()
+        now += 21 * day
+        val second = engine() // same stored outbox, new process
+        second.onVisible()
+        backend.answerSession(member)
+        assertEquals(0, backend.sends.size)
+        assertEquals(createdAt, stores.outbox!!.operations.single().createdAtMillis)
+        assertTrue(view().expired)
+    }
+
+    @Test
+    fun theServersOperationExpiredRefusalIsTerminalAndShownAsTheNotice() {
+        val e = ready()
+        e.add(name("Milk"))
+        backend.sends.removeAt(0).second.done(CallResult.Rejected("OPERATION_EXPIRED", retryable = false))
+        assertTrue(view().expired)
+        assertEquals(emptyList<String>(), view().problems)
+        e.onNetworkAvailable()
+        if (backend.sessions.isNotEmpty()) backend.answerSession(member)
+        assertEquals("terminal: never sent again", 0, backend.sends.size)
+    }
+
+    @Test
+    fun aServerFutureDatedRefusalIsNamedNotSilent_andNeverResent_F1() {
+        // PL F-1: a phone clock more than 1 hour fast gets VALIDATION_FAILED (IN_THE_FUTURE). The change is
+        // not silently dropped: it is named on the list's problem lines, never sent again automatically.
+        val e = ready()
+        e.add(name("Milk"))
+        backend.sends.removeAt(0).second.done(CallResult.Rejected("VALIDATION_FAILED", retryable = false))
+        assertEquals(listOf("Milk: VALIDATION_FAILED"), view().problems)
+        assertFalse(view().expired)
+        e.onNetworkAvailable()
+        if (backend.sessions.isNotEmpty()) backend.answerSession(member)
+        assertEquals("terminal: never sent again", 0, backend.sends.size)
+    }
+
+    @Test
+    fun detector_aLostReplyAddThatExpiresStaysOnTheListFromTheServer() {
+        val e = ready()
+        e.add(name("CO2 monitor"))
+        val (op, pending) = backend.sends.removeAt(0)
+        pending.done(CallResult.Unreachable) // committed on the server, reply lost
+        hub.listener!!(ListEvent.Items(listOf(item(op.command.itemId, "CO2 monitor", 1)), fromCache = false))
+        now += 42 * day // six weeks later
+        e.onNetworkAvailable()
+        backend.answerSession(member)
+        assertEquals(0, backend.sends.size)
+        assertEquals(listOf("CO2 monitor"), view().items.map { it.name })
+    }
+
+    @Test
+    fun detector_expiredEditsAndCheckOffsFallBackToTheFamilysCurrentValues() {
+        val milk = ItemId.random()
+        val coffee = ItemId.random()
+        val e = engine()
+        e.onVisible()
+        backend.answerSession(CallResult.Unreachable)
+        hub.listener!!(ListEvent.Items(listOf(item(milk, "Milk", 1), item(coffee, "Coffee", 1)), fromCache = false))
+        e.edit(milk, name("Oat milk"), null)
+        e.setChecked(coffee, true)
+        assertEquals(mapOf("Oat milk" to false, "Coffee" to true), view().items.associate { it.name to it.checked })
+        now += 21 * day
+        hub.listener!!(ListEvent.Items(listOf(item(milk, "Whole milk", 2), item(coffee, "Coffee", 1)), fromCache = false))
+        assertEquals(mapOf("Whole milk" to false, "Coffee" to false), view().items.associate { it.name to it.checked })
+        e.onNetworkAvailable()
+        backend.answerSession(member)
+        assertEquals(0, backend.sends.size)
+    }
+
+    @Test
+    fun revocationStillPurgesAnExpiredQueue() {
+        val (e, _) = offlineWithMilk()
+        now += 25 * day
+        e.onNetworkAvailable()
+        backend.answerSession(CallResult.Ok(emptyList()))
+        assertEquals(0, backend.sends.size)
+        assertTrue(screens.last() is EngineScreen.Revoked)
+        assertTrue(stores.events.contains("purge"))
+    }
+
+    @Test
+    fun theNoticeWordingIsTheApprovedText() {
+        assertEquals("Some older offline changes have expired. Check your shopping list and add anything you still need.", EXPIRED_MESSAGE)
+    }
 }

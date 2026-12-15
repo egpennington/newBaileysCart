@@ -75,6 +75,12 @@ data class OutboxRow(
     val preCategory: String?,
     /** Added in schema v4 (BC-FAMILY-SYNC-01): `items.edit` patch.checked; null = not in the patch. Immutable payload. */
     val checked: Boolean? = null,
+    /**
+     * Added in schema v5 (BC-RET-01, Operation Packraft): the operation's creation time (device wall clock,
+     * epoch ms), written once at insert and never updated. Null = unknown (rows from before v5), which
+     * expires. Immutable like the payload.
+     */
+    val createdAtWall: Long? = null,
 )
 
 @Dao
@@ -165,7 +171,7 @@ abstract class AccountDatabase : RoomDatabase() {
     abstract fun dao(): AccountDao
 
     companion object {
-        const val VERSION = 4
+        const val VERSION = 5
 
         /** v1 → v2: add a nullable display-only column. Never drops or rewrites outbox rows. */
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
@@ -195,6 +201,17 @@ abstract class AccountDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `snapshot_item` ADD COLUMN `checked` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE `outbox` ADD COLUMN `checked` INTEGER")
+            }
+        }
+
+        /**
+         * v4 -> v5 (BC-RET-01, PL P-2): one additive nullable column for the operation's creation time.
+         * No row is read, rewritten, moved or deleted. Existing operations read as unknown age (null) and
+         * therefore expire, never send (API v0.4 §5: uncertain age is not replayed automatically).
+         */
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `outbox` ADD COLUMN `createdAtWall` INTEGER")
             }
         }
     }

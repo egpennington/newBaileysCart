@@ -285,6 +285,20 @@ export function parseInviteAcceptRequest(data: unknown): Parsed<InviteAcceptRequ
 
 export interface ItemRequest extends FamilyMutationRequest {
   readonly itemId: string;
+  /**
+   * BC-RET-01 contract amendment: the original creation time of the operation (Unix epoch ms, from the
+   * device clock when the change was made; set once, unchanged on every retry). Required on every item
+   * mutation. Missing or malformed: VALIDATION_FAILED. Judged against server time in the transaction.
+   */
+  readonly operationCreatedAtMs: number;
+}
+
+/** BC-RET-01: a positive safe integer (Unix epoch milliseconds). */
+function checkOperationCreatedAtMs(obj: Record<string, unknown>): number {
+  const v = obj["operationCreatedAtMs"];
+  if (v === undefined) throw invalid("operationCreatedAtMs", "MISSING");
+  if (typeof v !== "number" || !Number.isSafeInteger(v) || v <= 0) throw invalid("operationCreatedAtMs", "MALFORMED");
+  return v;
 }
 
 export interface ItemAddRequest extends ItemRequest {
@@ -296,7 +310,7 @@ export interface ItemAddRequest extends ItemRequest {
 export function parseItemAddRequest(data: unknown): Parsed<ItemAddRequest> {
   const obj = asPlainObject(data, "request");
   checkApiVersion(obj);
-  rejectUnknownKeys(obj, ["apiVersion", "opId", "familyId", "familyEpoch", "itemId", "name", "category"], "");
+  rejectUnknownKeys(obj, ["apiVersion", "opId", "familyId", "familyEpoch", "itemId", "name", "category", "operationCreatedAtMs"], "");
   return {
     request: {
       apiVersion: API_VERSION,
@@ -306,6 +320,7 @@ export function parseItemAddRequest(data: unknown): Parsed<ItemAddRequest> {
       itemId: checkUuidField(obj, "itemId"),
       name: validateItemName(obj["name"], "name"),
       category: checkCategory(obj["category"], "category"),
+      operationCreatedAtMs: checkOperationCreatedAtMs(obj),
     },
     raw: obj,
   };
@@ -328,7 +343,7 @@ export interface ItemEditRequest extends ItemRequest {
 export function parseItemEditRequest(data: unknown): Parsed<ItemEditRequest> {
   const obj = asPlainObject(data, "request");
   checkApiVersion(obj);
-  rejectUnknownKeys(obj, ["apiVersion", "opId", "familyId", "familyEpoch", "itemId", "patch"], "");
+  rejectUnknownKeys(obj, ["apiVersion", "opId", "familyId", "familyEpoch", "itemId", "patch", "operationCreatedAtMs"], "");
   const opId = checkOpId(obj);
   const familyId = checkFamilyId(obj);
   const familyEpoch = checkFamilyEpoch(obj);
@@ -343,7 +358,8 @@ export function parseItemEditRequest(data: unknown): Parsed<ItemEditRequest> {
     patch.checked = raw["checked"];
   }
   if (Object.keys(patch).length === 0) throw invalid("patch", "EMPTY");
-  return { request: { apiVersion: API_VERSION, opId, familyId, familyEpoch, itemId, patch }, raw: obj };
+  const operationCreatedAtMs = checkOperationCreatedAtMs(obj);
+  return { request: { apiVersion: API_VERSION, opId, familyId, familyEpoch, itemId, patch, operationCreatedAtMs }, raw: obj };
 }
 
 /** items.delete: `{apiVersion, opId, familyId, familyEpoch, itemId}`. */
@@ -360,7 +376,7 @@ export interface ItemDeleteRequest extends ItemRequest {
 export function parseItemDeleteRequest(data: unknown): Parsed<ItemDeleteRequest> {
   const obj = asPlainObject(data, "request");
   checkApiVersion(obj);
-  rejectUnknownKeys(obj, ["apiVersion", "opId", "familyId", "familyEpoch", "itemId", "ifChecked"], "");
+  rejectUnknownKeys(obj, ["apiVersion", "opId", "familyId", "familyEpoch", "itemId", "ifChecked", "operationCreatedAtMs"], "");
   if ("ifChecked" in obj && obj["ifChecked"] !== true) throw invalid("ifChecked", "NOT_ALLOWED");
   return {
     request: {
@@ -370,6 +386,7 @@ export function parseItemDeleteRequest(data: unknown): Parsed<ItemDeleteRequest>
       familyEpoch: checkFamilyEpoch(obj),
       itemId: checkUuidField(obj, "itemId"),
       ifChecked: obj["ifChecked"] === true,
+      operationCreatedAtMs: checkOperationCreatedAtMs(obj),
     },
     raw: obj,
   };
@@ -383,7 +400,7 @@ export interface ItemUndoDeleteRequest extends ItemRequest {
 export function parseItemUndoDeleteRequest(data: unknown): Parsed<ItemUndoDeleteRequest> {
   const obj = asPlainObject(data, "request");
   checkApiVersion(obj);
-  rejectUnknownKeys(obj, ["apiVersion", "opId", "familyId", "familyEpoch", "itemId", "deleteOpId"], "");
+  rejectUnknownKeys(obj, ["apiVersion", "opId", "familyId", "familyEpoch", "itemId", "deleteOpId", "operationCreatedAtMs"], "");
   return {
     request: {
       apiVersion: API_VERSION,
@@ -392,6 +409,7 @@ export function parseItemUndoDeleteRequest(data: unknown): Parsed<ItemUndoDelete
       familyEpoch: checkFamilyEpoch(obj),
       itemId: checkUuidField(obj, "itemId"),
       deleteOpId: checkUuidField(obj, "deleteOpId"),
+      operationCreatedAtMs: checkOperationCreatedAtMs(obj),
     },
     raw: obj,
   };

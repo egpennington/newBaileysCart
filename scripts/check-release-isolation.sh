@@ -14,7 +14,8 @@
 #   classes (dexdump):
 #     - the LOCAL DEMO (com.penningtonlabs.baileyscart.demo) or the fictional test identity
 #       (core.storage.FakeVerifiedSession), or the settable write-path hook (core.storage.TxnHook);
-#     - the debug emulator environment (family.EmulatorEnvironment);
+#     - the debug emulator environment (family.EmulatorEnvironment) or the BC-RET-01 debug clock
+#       simulation (family.DebugClock, PL P-5);
 #     - a denied Firebase or Google module: firebase iid, installations, analytics, crashlytics,
 #       messaging, functions, remoteconfig, perf, inappmessaging, dynamiclinks, the App Check DEBUG
 #       provider (appcheck/debug), or gms measurement;
@@ -38,7 +39,7 @@
 #     LOCAL DEMO identity, alias prefix and store name, and (R1b, B1) the emulator invite-link host;
 #   sources: app/src/main, app/src/release, core/storage/src/main or core/storage/src/release
 #     name the emulator host or demo project, call useEmulator, refer to the LOCAL DEMO or the App
-#     Check debug provider, or declare FakeVerifiedSession or TxnHook;
+#     Check debug provider, or declare FakeVerifiedSession or TxnHook, or (BC-RET-01) the DebugClock;
 # or, when given, if the APK's SHA-256 differs from [expected-apk-sha256].
 #
 # Positive control: the DEBUG APK must FAIL this check (FORGE runs both).
@@ -53,8 +54,9 @@ FORBIDDEN_STRINGS=(
   "10.0.2.2" "demo-newbaileyscart" "demo-emulator-only" "EMULATOR ONLY" "BCFS-TRACE"   # emulator environment
   "demo-local-list-e11a" "bcdemo_" "bc-local-demo-store" "BCLP3-TRACE"                  # LOCAL DEMO (E-11a, LP-3a)
   "baileyscart.invalid"                                                                  # R1b: emulator invite-link host
+  "bc_debug_clock_offset_ms"                                                             # BC-RET-01: debug clock simulation (P-5)
 )
-FORBIDDEN_CLASSES='^L(com/penningtonlabs/baileyscart/demo/|com/penningtonlabs/baileyscart/core/storage/(FakeVerifiedSession|TxnHook)[;$]|com/penningtonlabs/baileyscart/family/EmulatorEnvironment[;$]|com/google/firebase/(iid|installations|analytics|crashlytics|messaging|functions|remoteconfig|perf|inappmessaging|dynamiclinks|appcheck/debug)/|com/google/android/gms/measurement/|org/junit/|androidx/test/)'
+FORBIDDEN_CLASSES='^L(com/penningtonlabs/baileyscart/demo/|com/penningtonlabs/baileyscart/core/storage/(FakeVerifiedSession|TxnHook)[;$]|com/penningtonlabs/baileyscart/family/(EmulatorEnvironment|DebugClock)[;$]|com/google/firebase/(iid|installations|analytics|crashlytics|messaging|functions|remoteconfig|perf|inappmessaging|dynamiclinks|appcheck/debug)/|com/google/android/gms/measurement/|org/junit/|androidx/test/)'
 REQUIRED_CLASSES=(
   "Lcom/penningtonlabs/baileyscart/family/HostedEnvironment;"
   "Lcom/google/firebase/appcheck/playintegrity/PlayIntegrityAppCheckProviderFactory;"
@@ -63,7 +65,7 @@ REQUIRED_CLASSES=(
 )
 ALLOWED_NATIVE_LIBS='libandroidx\.graphics\.path\.so|libdatastore_shared_counter\.so|libsqlcipher\.so'
 GOOGLE_SERVICES_RES='/(google_app_id|gcm_defaultSenderId|google_api_key|project_id|default_web_client_id|firebase_database_url)$'
-SOURCE_PATTERNS='10\.0\.2\.2|demo-newbaileyscart|useEmulator|baileyscart\.demo|demo\.persist|DemoIdentity|appcheck\.debug|DebugAppCheckProviderFactory|class FakeVerifiedSession|interface TxnHook\b'
+SOURCE_PATTERNS='10\.0\.2\.2|demo-newbaileyscart|useEmulator|baileyscart\.demo|demo\.persist|DemoIdentity|appcheck\.debug|DebugAppCheckProviderFactory|class FakeVerifiedSession|interface TxnHook\b|object DebugClock|bc_debug_clock_offset_ms'
 
 if [ -z "${BUILD_TOOLS:-}" ]; then
   BUILD_TOOLS=$(ls -d "${ANDROID_HOME:?set ANDROID_HOME or BUILD_TOOLS}"/build-tools/*/ | sort -V | tail -1)

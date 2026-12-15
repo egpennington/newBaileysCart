@@ -75,7 +75,7 @@ async function join(uid: string, owner: string, familyId: string): Promise<void>
 const named = (uid: string, displayName: string) => setProfile(verified(uid), { apiVersion: V, opId: newOpId(), payload: { displayName } });
 async function add(uid: string, familyId: string, name: string): Promise<string> {
   const itemId = randomUUID();
-  await addItem(verified(uid), { apiVersion: V, opId: newOpId(), familyId, familyEpoch: 1, itemId, name, category: "DAIRY" });
+  await addItem(verified(uid), { apiVersion: V, opId: newOpId(), familyId, familyEpoch: 1, itemId, name, category: "DAIRY", operationCreatedAtMs: clock.nowMillis() });
   return itemId;
 }
 const leaveReq = (familyId: string, opId = newOpId()) => ({ apiVersion: V, opId, familyId, familyEpoch: 1 });
