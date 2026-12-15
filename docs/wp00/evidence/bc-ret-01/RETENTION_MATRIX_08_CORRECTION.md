@@ -1,0 +1,15 @@
+# Correction to the BC-ELIG-01 retention matrix (08) after BC-RET-01
+
+**Original:** `C:\dev\bc-elig-01-arch\08_RETENTION_MATRIX.md` (sealed BC-ELIG-01 architecture package; **unchanged**). Register: BC-RET-01-MATRIX-08 (correction noted 2026-12-14) and BC-RET-01-MATRIX-08-FINAL. Only the rows below change; every other row stands as written. Implemented means merged in `develop@3b6fc6e` and verified locally, in FORGE and by GAI D4; **nothing is deployed, so no hosted cleanup has run.**
+
+| Data | Matrix 08 said | Corrected (BC-RET-01) | Status | Verification |
+|---|---|---|---|---|
+| Closed-family placeholder, `familyBilling` (NOT_OFFERED), `purgeJobs` (DONE), `closureCases`, `ownershipReleaseAudits` | "(redacted)"; D-L1 400 days, "none today (kept indefinitely)", PROP | **Redaction:** matrix 08 called the closure case and release audit "redacted", which held only after the owner's account deletion. **D-3:** the purge now redacts the former owner (`ownerUid` → `"redacted"`) in `closureCases`, `ownershipReleaseAudits` and `reservationCases` once content is deleted; the owner's account remains. **Removal:** D-L1 / D-4 implemented: the group is deleted together, in one transaction, 400 days after the completed purge, only when all six conditions hold; any ambiguity is held (kept) | IMPL; hosted unverified | PL-PP-WP03-96, -97; NC-263–NC-266 |
+| Idempotency records | `retainUntil` = 37 days; "none: kept until the account is deleted"; GAP (G-08) | Physical deletion at `retainUntil` (commit + 37 days) **implemented and tested but OFF** (`IDEMPOTENCY_CLEANUP_ENABLED = false`); activation is a separate PR and PL authorization (BC-RET-01-ACTIVATION). Until then records remain until account deletion | IMPL, **OFF** | PL-PP-WP03-92, -104; NC-258, NC-274 |
+| Used/expired invites | expire after 48 h or one use; GAP (G-08) | Deleted (used or not) **7 days after `expiresAt`** (D-2) | IMPL; hosted unverified | PL-PP-WP03-93; NC-259 |
+| Confirmation tokens | short-lived; GAP (G-08) | Deleted (used or not) **1 day after `expiresAt`** (D-2) | IMPL; hosted unverified | PL-PP-WP03-94; NC-260 |
+| Invite-preview throttles | rolling window; GAP (G-08) | Deleted **1 day after the window** following the newest attempt, only when every attempt is outside it; a malformed record is kept (D-2) | IMPL; hosted unverified | PL-PP-WP03-95; NC-261 |
+| *(new row)* Pending offline operations on the phone | not in matrix 08 | **Expire 21 days** after their own creation time (P-1, superseding PL D-9); never sent; parked in the local outbox (existing behaviour, bounded by purges); a notice is shown once | IMPL | PL-PP-WP03-101, -102, -105; NC-268–NC-271, NC-275, NC-276 |
+| *(new row)* Authoritative shopping-list items (active and Purchased) | not in matrix 08 | **No age-based expiry** (Operation Detector invariant); removed only by a member's action or the family purge | IMPL (invariant) | PL-PP-WP03-99, -100; NC-277 |
+
+All single-document deletions use a `lastUpdateTime` precondition (a record changed after selection survives; NC-262) and log counts only (NC-267).

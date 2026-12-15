@@ -7,10 +7,10 @@ risk: high
 owner: CODI
 independent_reviewer: GAI
 level: integration
-slice: "BC-RET-01 (local emulators; nothing deployed or pushed)"
-slice_coverage: "PARTIAL. Local evidence only; FORGE and GAI pending; hosted and physical-device verification is deferred to its authorized later gate and is not represented as passed"
+slice: "BC-RET-01 (local emulators and FORGE; merged as develop@3b6fc6e; nothing deployed)"
+slice_coverage: "PARTIAL. Local, FORGE and GAI D4 evidence; hosted and physical-device verification is deferred to its authorized later gate and is not represented as passed"
 preconditions:
-  - "BC-RET-01 working tree on feature/bc-ret-01 (base develop@481610f)"
+  - "BC-RET-01 tree: candidate 5401a03 on feature/bc-ret-01 (base develop@481610f), merged as develop@3b6fc6e"
 steps:
   - "Backend unit and emulator tests; Android unit, instrumented storage tests and the two-emulator journey; FORGE self-tests"
   - "Negative controls NC-269, NC-270, NC-278"
@@ -20,7 +20,7 @@ evidence:
   - "C:/dev/bc-ret-01-evidence/"
 depths:
   D1: "PASS: backend unit 473/473 (backend/unit-final.log); Android core:model 69/69 (incl. OperationAgeTest 13/13), app debug 193/193, app release 94/94, lint no issues (android/build-run5-offline.log); FORGE self-tests 270/270 on an LF copy (forge/forge-selftest-run2.log); after the PL F-1 correction (1-hour tolerance): backend unit 474/474, core:model 69/69, app debug 194/194, app release 95/95, lint 0 issues, FORGE self-tests 270/270 on the LF copy (correction-f1/)"
-  D2: "PASS: storage instrumented suite 48/48 on emulator-5554 incl. OperationAgeStorageTest 2/2 (android/storage-instrumented-run4.log); two-emulator Packraft/Detector journey run1 18/18 (journeys/run1/result.json); negative controls NC-269, NC-270, NC-278 CAUGHT and restored (nc/NC_SUMMARY.md); after the PL F-1 correction: full emulator regression 575/576, the one failure being an assertion in CODI's new F-2 test (expected no details object; errors carry {}), fixed, retention.test.ts rerun 28/28; all 22 negative controls rerun on the corrected code, CAUGHT and restored (correction-f1/nc/)"
-  D3: "PENDING: FORGE has not run (nothing committed or pushed). Note: the BC-RET-01 handoff calls customer journeys and recovery 'D3'; those ran locally on emulators and are recorded under D2"
-  D4: "PENDING: GAI independent verification"
-status: "PARTIAL: local D1/D2 PASS; FORGE D3 and GAI D4 pending; hosted and physical-device verification deferred to its authorized later gate, not passed"
+  D2: "PASS: storage instrumented suite 48/48 on emulator-5554 incl. OperationAgeStorageTest 2/2 (android/storage-instrumented-run4.log); two-emulator Packraft/Detector journey run1 18/18 (journeys/run1/result.json); negative controls NC-269, NC-270, NC-278 CAUGHT and restored (nc/NC_SUMMARY.md); after the PL F-1 correction: full emulator regression 575/576, the one failure being an assertion in CODI's new F-2 test (expected no details object; errors carry {}), fixed, retention.test.ts rerun 28/28; all 22 negative controls rerun on the corrected code, CAUGHT and restored (correction-f1/nc/). The storage 48/48 and journey 18/18 results ran on the build before F-1 (which changed only the tolerance constants) and were not rerun (register BC-RET-01-QUAL Q-03)"
+  D3: "PASS: PR #58 FORGE run 49482574679 on 5401a03 (the BC-RET-01 candidate), FULL path inferred (no job skipped), SUCCESS 12/12, 2026-12-15 06:49:52 to 07:26:25 UTC, 8 artifacts [CI]. Post-merge FORGE run 49490931235 (push) on develop@3b6fc6e (merge of 5401a03; identical tree): SUCCESS 12/12, 0 skipped, 07:45:56 to 08:22:17 UTC, 8 artifacts [CI; verified by CODI]. The local customer journeys are D2 evidence, not FORGE results (register BC-RET-01-D3-DISTINCT)"
+  D4: "PASS / GO: GAI D4 report for PR #58 (candidate 5401a03), PL-accepted 2026-12-15; preserved verbatim in docs/wp00/evidence/bc-ret-01/. GAI assessed the local D1/D2 evidence from CODI's summaries; qualifications in docs/wp00/evidence/bc-ret-01/CIPHERMUSE_QUALIFICATIONS_PR58.md (register BC-RET-01-QUAL)"
+status: "PARTIAL: local D1/D2, FORGE D3 and GAI D4 PASS; hosted and physical-device verification deferred to its authorized later gate, not passed"
