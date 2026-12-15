@@ -24,11 +24,15 @@ export const MAX_PATH_LENGTH = 255;
 const ZERO_SHA = /^0+$/;
 const SHA = /^[0-9a-f]{40}$/;
 
-/** Exhaustive FAST allowlist. Each segment starts with an alphanumeric (no dot files, no `..`). */
+/**
+ * Exhaustive FAST allowlist. Each segment starts with an alphanumeric (no dot files, no `..`).
+ * ProofPoint numbers have two or three digits (FORGE-CLASS-01: the ratified IDs reach PL-PP-WP03-105,
+ * matching scripts/verity-check.cjs); one or four digits and every other shape stay FULL.
+ */
 export const FAST_RULES = [
   { id: 'readme', re: /^README\.md$/ },
   { id: 'docs-markdown', re: /^docs\/(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)*[A-Za-z0-9][A-Za-z0-9._-]*\.md$/ },
-  { id: 'verity-proofpoint', re: /^tests\/verity\/proofpoints\/PL-PP-WP[0-9]{2}-[0-9]{2}[a-z]?\.yaml$/ },
+  { id: 'verity-proofpoint', re: /^tests\/verity\/proofpoints\/PL-PP-WP[0-9]{2}-[0-9]{2,3}[a-z]?\.yaml$/ },
   { id: 'verity-suite', re: /^tests\/verity\/suites\/PS-[A-Z0-9]+(?:-[A-Z0-9]+)*\.yaml$/ },
 ];
 
