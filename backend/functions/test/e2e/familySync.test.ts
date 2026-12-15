@@ -106,12 +106,12 @@ describe("the defining experience over the callable wire", () => {
   });
 
   test("A adds milk; B reads it from the shared list", async () => {
-    await call(A, "itemsAdd", { apiVersion: V, opId: newOpId(), familyId: F1, familyEpoch: 1, itemId: milk, name: "Milk", category: "DAIRY" });
+    await call(A, "itemsAdd", { apiVersion: V, opId: newOpId(), familyId: F1, familyEpoch: 1, itemId: milk, name: "Milk", category: "DAIRY", operationCreatedAtMs: Date.now() });
     assert.deepEqual((await list(B, F1))[milk], { name: "Milk", checked: false });
   });
 
   test("B checks milk off; A and B both see it checked", async () => {
-    await call(B, "itemsEdit", { apiVersion: V, opId: newOpId(), familyId: F1, familyEpoch: 1, itemId: milk, patch: { checked: true } });
+    await call(B, "itemsEdit", { apiVersion: V, opId: newOpId(), familyId: F1, familyEpoch: 1, itemId: milk, patch: { checked: true }, operationCreatedAtMs: Date.now() });
     assert.equal((await list(A, F1))[milk]?.checked, true);
     assert.equal((await list(B, F1))[milk]?.checked, true);
   });
@@ -125,7 +125,7 @@ describe("the defining experience over the callable wire", () => {
 describe("household C is isolated from F1", () => {
   test("C has its own family and list", async () => {
     F2 = (await call<{ familyId: string }>(C, "familiesCreate", { apiVersion: V, opId: newOpId(), payload: {} })).familyId;
-    await call(C, "itemsAdd", { apiVersion: V, opId: newOpId(), familyId: F2, familyEpoch: 1, itemId: newOpId(), name: "C bread", category: "DRY" });
+    await call(C, "itemsAdd", { apiVersion: V, opId: newOpId(), familyId: F2, familyEpoch: 1, itemId: newOpId(), name: "C bread", category: "DRY", operationCreatedAtMs: Date.now() });
     assert.deepEqual(Object.values(await list(C, F2)).map((i) => i.name), ["C bread"]);
     assert.ok(!Object.values(await list(A, F1)).some((i) => i.name === "C bread"));
   });
@@ -139,11 +139,11 @@ describe("household C is isolated from F1", () => {
   });
 
   test("C's writes to F1 are rejected (NOT_FOUND) and the used invite is INVITE_INVALID", async () => {
-    const base = { apiVersion: V, familyId: F1, familyEpoch: 1 };
+    const base = { apiVersion: V, familyId: F1, familyEpoch: 1, operationCreatedAtMs: Date.now() };
     assert.equal(await rejectedCode(C, "itemsAdd", { ...base, opId: newOpId(), itemId: newOpId(), name: "x", category: "MISC" }), "NOT_FOUND");
     assert.equal(await rejectedCode(C, "itemsEdit", { ...base, opId: newOpId(), itemId: milk, patch: { checked: false } }), "NOT_FOUND");
     assert.equal(await rejectedCode(C, "itemsDelete", { ...base, opId: newOpId(), itemId: milk }), "NOT_FOUND");
-    assert.equal(await rejectedCode(C, "invitesCreate", { ...base, opId: newOpId() }), "NOT_FOUND");
+    assert.equal(await rejectedCode(C, "invitesCreate", { apiVersion: V, familyId: F1, familyEpoch: 1, opId: newOpId() }), "NOT_FOUND");
     assert.equal(await rejectedCode(C, "invitesAccept", { apiVersion: V, opId: newOpId(), code }), "INVITE_INVALID");
     assert.equal((await list(A, F1))[milk]?.checked, true);
   });
@@ -186,7 +186,7 @@ describe("R2 callables over the wire", () => {
     assert.equal(await rejectedCode(B, "membersRemove", { apiVersion: V, opId: newOpId(), familyId: F1, familyEpoch: 1, memberRef: ref }), "OWNER_REQUIRED");
     assert.deepEqual(await call(A, "membersRemove", { apiVersion: V, opId: newOpId(), familyId: F1, familyEpoch: 1, memberRef: ref }), { familyId: F1, removed: true });
     assert.equal((await read(B, `families/${F1}/listItems`)).status, 403);
-    assert.equal(await rejectedCode(B, "itemsAdd", { apiVersion: V, opId: newOpId(), familyId: F1, familyEpoch: 1, itemId: newOpId(), name: "x", category: "MISC" }), "MEMBERSHIP_REVOKED");
+    assert.equal(await rejectedCode(B, "itemsAdd", { apiVersion: V, opId: newOpId(), familyId: F1, familyEpoch: 1, itemId: newOpId(), name: "x", category: "MISC", operationCreatedAtMs: Date.now() }), "MEMBERSHIP_REVOKED");
     assert.equal((await read(A, `families/${F1}/listItems`)).status, 200);
   });
 

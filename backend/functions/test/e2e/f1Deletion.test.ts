@@ -88,7 +88,7 @@ describe("F-1 account.delete over the wire", () => {
     const F = (await call<{ familyId: string }>(O, "familiesCreate", { apiVersion: V, opId: newOpId(), payload: { displayName: "Os" } })).familyId;
     const invite = await call<{ code: string }>(O, "invitesCreate", { apiVersion: V, opId: newOpId(), familyId: F, familyEpoch: 1 });
     await call(M, "invitesAccept", { apiVersion: V, opId: newOpId(), code: invite.code });
-    await call(O, "itemsAdd", { apiVersion: V, opId: newOpId(), familyId: F, familyEpoch: 1, itemId: newOpId(), name: "Milk", category: "DAIRY" });
+    await call(O, "itemsAdd", { apiVersion: V, opId: newOpId(), familyId: F, familyEpoch: 1, itemId: newOpId(), name: "Milk", category: "DAIRY", operationCreatedAtMs: Date.now() });
     const before = await snapshot(F, O.user.uid);
 
     for (const extra of [{ uid: O.user.uid }, { targetUid: O.user.uid }, { familyId: F }]) {

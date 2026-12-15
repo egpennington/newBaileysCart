@@ -106,6 +106,10 @@ class CallableBackend(context: Context, private val callbacks: Executor) : Famil
             "familyId" to familyId,
             "familyEpoch" to op.epoch.value,
             "itemId" to op.command.itemId.value,
+        ) + (
+            // BC-RET-01 contract amendment: the original creation time, unchanged on every retry. An operation
+            // without one is never dispatched (it expires first); if one were, the server refuses it (MISSING).
+            op.createdAtMillis?.let { mapOf("operationCreatedAtMs" to it) } ?: emptyMap()
         )
         val (name, body) = when (val c = op.command) {
             is ItemCommand.Add -> "itemsAdd" to base + mapOf("name" to c.name.display, "category" to c.category.name)

@@ -810,7 +810,7 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
             hub = FirestoreListHub(getApplication(), FamilySyncRuntime.serial),
             serial = FamilySyncRuntime.serial,
             scheduler = FamilySyncRuntime.scheduler,
-            clock = System::currentTimeMillis,
+            clock = familyEnvironment()::nowMillis,
             publish = { screen -> main.post { onEngineScreen(uid, screen) } },
             trace = FamilySyncRuntime::trace,
             initialAccess = loadAccess(uid, fid),

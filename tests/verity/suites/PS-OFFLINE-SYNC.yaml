@@ -37,3 +37,9 @@ scope_note_bc_ux_01: "BC-UX-01 (PL implementation authorization 2026-12-11; cont
 proofpoints_in_bc_ux_01:
   - PL-PP-WP03-89 (partial)
   - PL-PP-WP03-90 (partial)
+scope_note_bc_ret_01: "BC-RET-01 Operation Packraft (PL D-1, P-1 to P-6): pending operations expire at 21 days on the phone and the server; Room v5 creation time; OPERATION_EXPIRED; one notice. Local evidence; FORGE, GAI D4 and physical/hosted runs pending."
+proofpoints_in_bc_ret_01:
+  - PL-PP-WP03-101 (partial)
+  - PL-PP-WP03-102 (partial)
+  - PL-PP-WP03-103 (partial)
+  - PL-PP-WP03-105 (partial)

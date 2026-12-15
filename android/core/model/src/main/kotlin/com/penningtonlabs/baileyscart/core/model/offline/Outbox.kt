@@ -7,7 +7,8 @@ package com.penningtonlabs.baileyscart.core.model.offline
  *    "quarantined, never mutated to new epoch".
  *  - [COALESCED_NO_OP]: Architecture v1.1 §5 records an unsent delete plus Undo pair as a local
  *    no-op.
- * [QUARANTINED_AGED] is modeled but policy-inactive (PL D-9: no cutoff). No transition produces it.
+ * [QUARANTINED_AGED]: BC-RET-01 (P-1 supersedes PL D-9 "no cutoff"): a pending operation 21 days old or
+ * more, or of unknown age, is parked by [FamilyOutbox.expireAged] and never sent ([OperationAge]).
  */
 enum class OpState {
     PENDING,
@@ -64,6 +65,12 @@ data class OutboxOperation(
     val rejection: ServerErrorCode? = null,
     /** Proposed local metadata (not an API field): pre-delete content for rendering Undo. */
     val preImage: ItemImage? = null,
+    /**
+     * BC-RET-01: when this operation was created (device wall clock, epoch ms). Set once at enqueue and
+     * never changed (retry, restart, restore, epoch change); sent as `operationCreatedAtMs`. Null means
+     * unknown (stored before schema v5), which [OperationAge] treats as expired.
+     */
+    val createdAtMillis: Long? = null,
 ) {
     /** The immutable request identity. A retry must reproduce exactly this. */
     val requestIdentity: RequestIdentity get() = RequestIdentity(opId, key, epoch, command)
@@ -120,7 +127,8 @@ sealed interface Dispatch {
  *    operations are terminal for dispatch and are passed over only after their dependents have
  *    been reconciled to BLOCKED_DEPENDENCY.
  *  - Operations are never re-tagged to another epoch, key, opId or payload.
- *  - There is no wall clock and no aging (D-9).
+ *  - Aging (BC-RET-01, superseding D-9): each operation carries its own creation time; [expireAged]
+ *    parks every unsent operation 21 days old or more. The outbox never reads a clock itself.
  */
 class FamilyOutbox private constructor(
     val key: FamilyKey,
@@ -146,6 +154,7 @@ class FamilyOutbox private constructor(
         epoch: FamilyEpoch,
         command: ItemCommand,
         preImage: ItemImage? = null,
+        createdAtMillis: Long? = null,
     ): Transition {
         if (key != this.key) return Transition.Refused(Refusal.SCOPE_MISMATCH)
         operation(opId)?.let { existing ->
@@ -183,7 +192,7 @@ class FamilyOutbox private constructor(
         val initial = if (dependency != null && dependencyFailed(dependency)) OpState.BLOCKED_DEPENDENCY else OpState.PENDING
         val op = OutboxOperation(
             opId = opId, key = key, epoch = epoch, sequence = nextSequence, command = command,
-            state = initial, dependsOn = dependsOn, preImage = preImage,
+            state = initial, dependsOn = dependsOn, preImage = preImage, createdAtMillis = createdAtMillis,
         )
         return Transition.Applied(copy(operations = operations + op, nextSequence = nextSequence + 1))
     }
@@ -253,6 +262,22 @@ class FamilyOutbox private constructor(
         if (op.state != OpState.IN_FLIGHT) return Transition.Refused(Refusal.CONFLICTING_TRANSITION)
         val next = if (op.epoch < currentEpoch) OpState.QUARANTINED_STALE_EPOCH else OpState.RETRY_WAIT
         return Transition.Applied(reconcile(replace(op.copy(state = next))))
+    }
+
+    // ---- aging (BC-RET-01, Operation Packraft) -----------------------------------------
+
+    /**
+     * Park every operation still waiting to be sent (PENDING or RETRY_WAIT) whose age at [nowMillis] has
+     * reached 21 days, or is unknown, as QUARANTINED_AGED. Each operation is judged on its own creation
+     * time; dependents of a parked operation become BLOCKED_DEPENDENCY. An IN_FLIGHT operation is left to
+     * its server outcome. The server snapshot is never touched, so a committed item can't disappear.
+     */
+    fun expireAged(nowMillis: Long): Transition {
+        if (operations.none { it.state.isDispatchable && OperationAge.isExpired(it.createdAtMillis, nowMillis) }) return Transition.Unchanged(this)
+        val updated = operations.map {
+            if (it.state.isDispatchable && OperationAge.isExpired(it.createdAtMillis, nowMillis)) it.copy(state = OpState.QUARANTINED_AGED) else it
+        }
+        return Transition.Applied(reconcile(copy(operations = updated)))
     }
 
     // ---- scope events ------------------------------------------------------------------

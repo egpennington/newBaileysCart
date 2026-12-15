@@ -24,3 +24,15 @@ proofpoints_in_bc_elig_01:
   - PL-PP-WP03-78 (partial)
   - PL-PP-WP03-82 (partial)
   - PL-PP-WP03-85 (partial)
+scope_note_bc_ret_01: "BC-RET-01 (PL implementation authorization 2026-12-14): physical cleanup of idempotency records (implemented, OFF), used/expired invites, confirmation tokens, preview throttles and D-L1 closed-family records in the hourly tick; owner redaction at purge; Operation Detector. Local evidence; FORGE, GAI D4 and hosted runs pending."
+proofpoints_in_bc_ret_01:
+  - PL-PP-WP03-92 (partial)
+  - PL-PP-WP03-93 (partial)
+  - PL-PP-WP03-94 (partial)
+  - PL-PP-WP03-95 (partial)
+  - PL-PP-WP03-96 (partial)
+  - PL-PP-WP03-97 (partial)
+  - PL-PP-WP03-98 (partial)
+  - PL-PP-WP03-99 (partial)
+  - PL-PP-WP03-100 (partial)
+  - PL-PP-WP03-104 (partial)

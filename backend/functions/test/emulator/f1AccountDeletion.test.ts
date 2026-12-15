@@ -66,7 +66,7 @@ const named = (uid: string, displayName: string, emailVerified = true) =>
   setProfile({ uid, emailVerified }, { apiVersion: V, opId: newOpId(), payload: { displayName } });
 async function add(uid: string, familyId: string, name: string): Promise<string> {
   const itemId = randomUUID();
-  await addItem(verified(uid), { apiVersion: V, opId: newOpId(), familyId, familyEpoch: 1, itemId, name, category: "DAIRY" });
+  await addItem(verified(uid), { apiVersion: V, opId: newOpId(), familyId, familyEpoch: 1, itemId, name, category: "DAIRY", operationCreatedAtMs: clock.nowMillis() });
   return itemId;
 }
 

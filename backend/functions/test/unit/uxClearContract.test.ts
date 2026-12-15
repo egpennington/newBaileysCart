@@ -10,6 +10,7 @@ const base = {
   familyId: "fam0123456789abcdef0123",
   familyEpoch: 1,
   itemId: "5d2b1c3a-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  operationCreatedAtMs: 1_765_000_000_000,
 };
 
 function rejectsField(data: unknown, field: string): void {

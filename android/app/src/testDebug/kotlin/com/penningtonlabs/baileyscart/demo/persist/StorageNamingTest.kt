@@ -51,8 +51,9 @@ class StorageNamingTest {
         assertTrue("schema directory not found from ${File(".").absolutePath}", schemas.isDirectory)
         assertEquals(listOf("$pkg.AccountDatabase"), schemas.list()!!.sorted())
         val dir = File(schemas, "$pkg.AccountDatabase")
-        // BC-FAMILY-SYNC-01 Step 2 adds v4 (two additive `checked` columns); v2 and v3 stay exactly as exported.
-        assertEquals(listOf("2.json", "3.json", "4.json"), dir.list()!!.sorted())
+        // BC-FAMILY-SYNC-01 Step 2 adds v4 (two additive `checked` columns); BC-RET-01 adds v5 (one additive
+        // `createdAtWall` column). v2, v3 and v4 stay exactly as exported.
+        assertEquals(listOf("2.json", "3.json", "4.json", "5.json"), dir.list()!!.sorted())
         val v3 = File(dir, "3.json").readText()
         val hash = Regex("\"identityHash\": \"([0-9a-f]+)\"").find(v3)?.groupValues?.get(1)
         assertEquals("45d6613426ecb55fa9fe5b96c39ae013", hash)
@@ -62,5 +63,8 @@ class StorageNamingTest {
         val v4 = File(dir, "4.json").readText()
         assertTrue(v4.contains("\"identityHash\": \"f53ee741eba4dc23f997f9a97ec45ef4\""))
         assertTrue(Regex("\"version\": 4,").containsMatchIn(v4))
+        val v5 = File(dir, "5.json").readText()
+        assertTrue(v5.contains("\"identityHash\": \"bafceae80ea48ebee115668ab075e67f\""))
+        assertTrue(Regex("\"version\": 5,").containsMatchIn(v5))
     }
 }

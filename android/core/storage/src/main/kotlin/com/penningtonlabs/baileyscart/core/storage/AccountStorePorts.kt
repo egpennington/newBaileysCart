@@ -274,6 +274,7 @@ class AccountStorePorts internal constructor(
             addOutcome = r.addOutcome?.let { enumValueOrNull<AddOutcome>(it) ?: throw StoreCorruptException("bad outcome") },
             rejection = r.rejection?.let(::ServerErrorCode),
             preImage = pre,
+            createdAtMillis = r.createdAtWall,
         )
     }
 
@@ -313,6 +314,7 @@ class AccountStorePorts internal constructor(
             preName = op.preImage?.name,
             preCategory = op.preImage?.category?.name,
             checked = (c as? ItemCommand.Edit)?.checked,
+            createdAtWall = op.createdAtMillis,
         )
     }
 

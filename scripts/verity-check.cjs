@@ -30,7 +30,7 @@ for (const { f, j } of suites) {
   const list = [];
   for (const k of keys) {
     if (!Array.isArray(j[k])) { errs.push(`${f}: ${k} not a list`); continue; }
-    for (const raw of j[k]) { const id = String(raw).replace(/\s+\(.*\)\s*$/, ''); if (!/^PL-PP-WP\d\d-\d\d[a-z]?$/.test(id)) errs.push(`${f}: malformed entry "${raw}"`); list.push({ id, planned: k === 'proofpoints_later_slices' }); }
+    for (const raw of j[k]) { const id = String(raw).replace(/\s+\(.*\)\s*$/, ''); if (!/^PL-PP-WP\d\d-\d{2,3}[a-z]?$/.test(id)) /* BC-RET-01: the ratified IDs reach PL-PP-WP03-105 */ errs.push(`${f}: malformed entry "${raw}"`); list.push({ id, planned: k === 'proofpoints_later_slices' }); }
   }
   const seen = new Set();
   for (const { id, planned } of list) {

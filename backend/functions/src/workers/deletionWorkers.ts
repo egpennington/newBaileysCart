@@ -219,6 +219,9 @@ export async function purgeFamily(deps: PurgeDeps, jobRef: DocumentReference): P
     await deleteQuery(db, db.collection("invites").where("familyId", "==", familyId));
     await deleteQuery(db, db.collection("confirmationTokens").where("familyId", "==", familyId));
     await db.doc(paths.confirmationPointer(familyId)).delete();
+    // BC-RET-01 D-3: once the content is gone, the lifecycle records that remain keep no former-owner
+    // identity. Idempotent (a rerun rewrites the same value); nothing reads these uids after a purge.
+    await redactFormerOwner(db, familyId, family.get("closureCaseId"));
     deps.failBeforeRecord?.();
     const nowMillis = deps.clock.nowMillis();
     await familyRef.set(minimalFamily(family, nowMillis));
@@ -226,6 +229,18 @@ export async function purgeFamily(deps: PurgeDeps, jobRef: DocumentReference): P
     return "PURGED";
   } catch (err) {
     return recordFailure(db, jobRef, leaseId, errorCode(err), deps.clock.nowMillis(), log, "family purge");
+  }
+}
+
+/** D-3: `closureCases`, `ownershipReleaseAudits` and (test-only writer) `reservationCases` lose the owner uid. */
+async function redactFormerOwner(db: Firestore, familyId: string, closureCaseId: unknown): Promise<void> {
+  const refs: DocumentReference[] = [db.doc(paths.reservationCase(familyId))];
+  if (typeof closureCaseId === "string" && closureCaseId !== "") {
+    refs.push(db.doc(paths.closureCase(closureCaseId)), db.doc(paths.ownershipReleaseAudit(closureCaseId)));
+  }
+  for (const ref of refs) {
+    const snap = await ref.get();
+    if (snap.exists && snap.get("ownerUid") !== REDACTED_UID) await ref.update({ ownerUid: REDACTED_UID });
   }
 }
 

@@ -58,6 +58,7 @@ internal object EmulatorEnvironment : FamilyEnvironment {
         .build()
 
     override fun configure(app: FirebaseApp) {
+        DebugClock.load(app.applicationContext)
         FirebaseAuth.getInstance(app).useEmulator(HOST, AUTH_PORT)
         FirebaseFirestore.getInstance(app).useEmulator(HOST, FIRESTORE_PORT)
     }
@@ -69,4 +70,7 @@ internal object EmulatorEnvironment : FamilyEnvironment {
     override fun trace(line: String) {
         Log.i(TRACE_TAG, "seq=${seq.incrementAndGet()} $line")
     }
+
+    /** BC-RET-01 (PL P-5): the device clock plus the journey's simulated offset. Debug builds only. */
+    override fun nowMillis(): Long = System.currentTimeMillis() + DebugClock.offsetMillis
 }

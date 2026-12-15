@@ -60,6 +60,7 @@ const addReq = (familyId: string, itemId: string, name: string, category = "DAIR
   itemId,
   name,
   category,
+  operationCreatedAtMs: clock.nowMillis(),
 });
 const editReq = (familyId: string, itemId: string, patch: Record<string, unknown>, opId = newOpId()) => ({
   apiVersion: V,
@@ -68,8 +69,9 @@ const editReq = (familyId: string, itemId: string, patch: Record<string, unknown
   familyEpoch: 1,
   itemId,
   patch,
+  operationCreatedAtMs: clock.nowMillis(),
 });
-const itemReq = (familyId: string, itemId: string, opId = newOpId()) => ({ apiVersion: V, opId, familyId, familyEpoch: 1, itemId });
+const itemReq = (familyId: string, itemId: string, opId = newOpId()) => ({ apiVersion: V, opId, familyId, familyEpoch: 1, itemId, operationCreatedAtMs: clock.nowMillis() });
 
 async function listItem(familyId: string, itemId: string) {
   return (await db.doc(`families/${familyId}/listItems/${itemId}`).get()).data();
@@ -197,9 +199,11 @@ describe("idempotency and epoch", () => {
   test("a replayed items.add returns the original response and changes nothing", async () => {
     const id = newOpId();
     const opId = newOpId();
-    const first = await add(verified(A), addReq(F1, id, "Bread", "DRY", opId));
+    // BC-RET-01: a replay is the identical request, including its original operationCreatedAtMs.
+    const req = addReq(F1, id, "Bread", "DRY", opId);
+    const first = await add(verified(A), req);
     clock.advance(1000);
-    const replay = await add(verified(A), addReq(F1, id, "Bread", "DRY", opId));
+    const replay = await add(verified(A), req);
     clock.millis = T0;
     assert.deepEqual(replay, first);
     assert.equal((await listItem(F1, id))?.["rev"], 1);
