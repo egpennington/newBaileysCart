@@ -208,16 +208,6 @@ describe("idempotency cleanup mechanism, exercised directly (PL-PP-WP03-92, -104
     assert.equal(again.deleted, 0);
   });
 
-  test("the hourly tick never touches idempotency records while cleanup is OFF (P-6)", async () => {
-    const opId = newOpId();
-    await add(verified(NOAH), addReq(F, newOpId(), "Milk", T0, opId));
-    clock.millis = T0 + 60 * DAY;
-    const fields: Record<string, string | number>[] = [];
-    await runLifecycleTick({ db, clock, provider: new FakeBillingProvider(), tickLog: (_m, f) => fields.push(f) });
-    assert.equal(await exists(idemPath(NOAH, opId)), true);
-    assert.equal(Object.keys(fields[0] ?? {}).some((k) => k.startsWith("ret_idempotency")), false);
-  });
-
   test("two overlapping runs delete each record once; totals add up (RET-I6)", async () => {
     for (let i = 0; i < 6; i++) await add(verified(NOAH), addReq(F, newOpId(), `Item ${i}`, T0));
     clock.millis = T0 + IDEMPOTENCY_RETENTION_MS;
@@ -226,6 +216,65 @@ describe("idempotency cleanup mechanism, exercised directly (PL-PP-WP03-92, -104
     assert.equal(a.deleted + b.deleted, before);
     assert.equal(a.failed + b.failed, 0);
     assert.equal((await db.collection("idempotency").get()).size, 0);
+  });
+});
+
+describe("RET-S7: idempotency cleanup ON through the hourly tick (PL-PP-WP03-92, -103, -104)", () => {
+  const tick = async (fields?: Record<string, string | number>[]) =>
+    runLifecycleTick({ db, clock, provider: new FakeBillingProvider(), tickLog: (_m, f) => fields?.push(f) });
+  const codeOf = (e: unknown) => (e as { code?: string } | null)?.code;
+
+  test("a record younger than 37 days is never deleted; it is deleted at exactly 37 days (NC-283, NC-284 detectors)", async () => {
+    const opId = newOpId();
+    await add(verified(NOAH), addReq(F, newOpId(), "Milk", T0, opId));
+    for (const at of [21 * DAY, 30 * DAY, 36 * DAY, IDEMPOTENCY_RETENTION_MS - 1]) {
+      clock.millis = T0 + at;
+      await tick();
+      assert.equal(await exists(idemPath(NOAH, opId)), true, `kept at +${at} ms: younger than 37 days is never deleted (NC-283 detector)`);
+    }
+    clock.millis = T0 + IDEMPOTENCY_RETENTION_MS;
+    const fields: Record<string, string | number>[] = [];
+    await tick(fields);
+    assert.equal(await exists(idemPath(NOAH, opId)), false, "deleted at exactly 37 days (NC-284 detector)");
+    assert.ok(Number(fields[0]?.["ret_idempotency_deleted"]) >= 1, "the tick log counts idempotency deletions");
+  });
+
+  test("an operation aged 21 days or more creates no mutation and no idempotency record, before and after cleanup (NC-285 detector)", async () => {
+    const id = newOpId();
+    await add(verified(MAYA), addReq(F, id, "Milk", T0));
+    // Made at T0, first sent 21 days later (Operation Packraft): refused, nothing written.
+    const late = editReq(F, id, { name: "Oat milk" }, T0);
+    clock.millis = T0 + 21 * DAY;
+    await tick();
+    const lateErr = await edit(verified(NOAH), late).then(() => null, (e: unknown) => e);
+    assert.equal(codeOf(lateErr), "OPERATION_EXPIRED", "an expired operation is refused (NC-285 detector)");
+    assert.equal(await exists(idemPath(NOAH, late.opId)), false, "an expired operation leaves no idempotency record (NC-285 detector)");
+    assert.equal((await doc(paths.familyListItem(F, id)))?.["name"], "Milk", "an expired operation changes nothing (NC-285 detector)");
+    // Committed at T0, reply lost, newer family activity, record removed by the tick after 37 days: the replay applies nothing.
+    clock.millis = T0;
+    const lost = editReq(F, id, { name: "Soy milk" }, T0);
+    await edit(verified(NOAH), lost);
+    clock.millis = T0 + 5 * DAY;
+    await edit(verified(MAYA), editReq(F, id, { name: "Whole milk" }));
+    clock.millis = T0 + IDEMPOTENCY_RETENTION_MS + DAY;
+    await tick();
+    assert.equal(await exists(idemPath(NOAH, lost.opId)), false, "the tick removed the 38-day-old record");
+    const replayErr = await edit(verified(NOAH), lost).then(() => null, (e: unknown) => e);
+    assert.equal(codeOf(replayErr), "OPERATION_EXPIRED", "a replay after cleanup is refused (NC-285 detector)");
+    assert.equal(await exists(idemPath(NOAH, lost.opId)), false, "the refused replay creates no new idempotency record (NC-285 detector)");
+    assert.equal((await doc(paths.familyListItem(F, id)))?.["name"], "Whole milk", "newer family state is not overwritten (NC-285 detector)");
+  });
+
+  test("with cleanup ON, a committed operation still replays its stored reply inside 37 days (NC-286 detector)", async () => {
+    const id = newOpId();
+    const req = addReq(F, id, "Milk", T0);
+    const first = await add(verified(NOAH), req);
+    for (const days of [21, 30, 36]) {
+      clock.millis = T0 + days * DAY;
+      await tick();
+      const again = await add(verified(NOAH), req).then((r) => r, (e: unknown) => codeOf(e));
+      assert.deepEqual(again, first, `the stored reply is replayed at +${days} days (NC-286 detector)`);
+    }
   });
 });
 
@@ -408,8 +457,8 @@ describe("Operation Detector: synchronized items never expire by age (PL-PP-WP03
       await runRetentionWork(deps);
       for (const category of ["idempotency", "invites", "confirmationTokens", "previewThrottles"] as const) await sweepCategory(deps, category);
       await cleanupClosedFamilies(deps);
-      assert.deepEqual(await doc(paths.familyListItem(F, monitor)), before.monitor, `+${days} days`);
-      assert.deepEqual(await doc(paths.familyListItem(F, bought)), before.bought, `+${days} days`);
+      assert.deepEqual(await doc(paths.familyListItem(F, monitor)), before.monitor, `+${days} days: synchronized item unchanged (NC-287 detector)`);
+      assert.deepEqual(await doc(paths.familyListItem(F, bought)), before.bought, `+${days} days: synchronized item unchanged (NC-287 detector)`);
       assert.equal((await doc(paths.familyItem(F, monitor)))?.["deleted"], false);
     }
   });

@@ -93,12 +93,15 @@ describe("operationCreatedAtMs on every item mutation", () => {
 });
 
 describe("idempotency cleanup gate (P-6)", () => {
-  test("OFF in the implementation configuration (NC-274 detector)", () => {
-    assert.equal(IDEMPOTENCY_CLEANUP_ENABLED, false);
-    assert.deepEqual(activeSweepCategories(), ["invites", "confirmationTokens", "previewThrottles"]);
+  test("ON since RET-S7: the hourly tick sweeps idempotency first (NC-288 detector)", () => {
+    assert.equal(IDEMPOTENCY_CLEANUP_ENABLED, true, "RET-S7 activates idempotency cleanup");
+    assert.deepEqual(activeSweepCategories(), ["idempotency", "invites", "confirmationTokens", "previewThrottles"]);
   });
-  test("when explicitly enabled, idempotency is swept first", () => {
-    assert.deepEqual(activeSweepCategories(true), ["idempotency", "invites", "confirmationTokens", "previewThrottles"]);
+  test("when explicitly disabled, idempotency is not swept", () => {
+    assert.deepEqual(activeSweepCategories(false), ["invites", "confirmationTokens", "previewThrottles"]);
+  });
+  test("an operation that can still be accepted is always younger than its record's retention", () => {
+    assert.ok(OPERATION_MAX_AGE_MS + OPERATION_FUTURE_TOLERANCE_MS < IDEMPOTENCY_RETENTION_MS);
   });
 });
 
