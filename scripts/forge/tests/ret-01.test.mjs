@@ -27,11 +27,17 @@ function walk(dir, out = []) {
 const RETENTION = 'backend/functions/src/workers/retentionWorkers.ts';
 
 describe('BC-RET-01 idempotency cleanup gate (P-6)', () => {
-  test('IDEMPOTENCY_CLEANUP_ENABLED is exactly false (NC-274)', () => {
+  test('IDEMPOTENCY_CLEANUP_ENABLED is exactly true since RET-S7 (NC-288)', () => {
     const src = read(RETENTION);
     const m = src.match(/export const IDEMPOTENCY_CLEANUP_ENABLED = (\w+);/);
     assert.ok(m, 'the gate constant exists');
-    assert.equal(m[1], 'false');
+    assert.equal(m[1], 'true', 'RET-S7 activates idempotency cleanup');
+  });
+  test('the item commands still enforce the 21-day operation age that makes cleanup safe', () => {
+    const sync = read('backend/functions/src/commands/familySync.ts');
+    assert.match(sync, /if \(age === "EXPIRED"\) throw new DomainError\("OPERATION_EXPIRED"\);/);
+    assert.match(read('backend/functions/src/domain/operationAge.ts'), /OPERATION_MAX_AGE_MS = 1_814_400_000/);
+    assert.match(read('backend/functions/src/persistence/idempotency.ts'), /IDEMPOTENCY_RETENTION_MS = 37 \* 86_400_000/);
   });
   test('the hourly tick never passes an override for idempotency', () => {
     const tick = read('backend/functions/src/workers/scheduledWork.ts');

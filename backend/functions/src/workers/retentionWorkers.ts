@@ -6,8 +6,8 @@
  * - invites:               7 days after `expiresAt` (used or not: an accept needs now < expiresAt)
  * - confirmationTokens:    1 day after `expiresAt` (used or not: consuming needs an unexpired token)
  * - invitePreviewThrottles: 1 day after the window that follows the newest attempt (`updatedAt`)
- * - idempotency:           at `retainUntil` (commit + 37 days). IMPLEMENTED BUT OFF: see
- *                          IDEMPOTENCY_CLEANUP_ENABLED (P-6: activation needs its own PR and PL approval).
+ * - idempotency:           at `retainUntil` (commit + 37 days). ON since RET-S7 (P-6 activation, PL
+ *                          authorization 2026-12-16): see IDEMPOTENCY_CLEANUP_ENABLED.
  * - closed-family records: 400 days after the completed purge, only when all six D-4 conditions hold.
  *
  * What it never deletes: shopping-list items (Operation Detector: a synchronized item never expires by
@@ -36,11 +36,13 @@ import { paths } from "../persistence/paths.js";
 const DAY_MS = 86_400_000;
 
 /**
- * P-6: physical idempotency cleanup is implemented and tested, but OFF. Turning it on is a separate PR
- * with its own verification, FORGE run and explicit PL authorization, and must not precede the 21-day
- * operation-age enforcement in any hosted environment. Pinned by a unit test (NC-274 detector).
+ * P-6: physical idempotency cleanup. ON since RET-S7 (PL authorization 2026-12-16), after NC-INTEGRITY-01.
+ * Safe only while every item command enforces the 21-day operation age (an operation that could still be
+ * accepted is younger than its record's 37-day retention). In a hosted environment the item functions
+ * must carry that enforcement before this scheduled cleanup runs: see
+ * docs/specs/RET-S7_DEPLOYMENT_SEQUENCE.md. Pinned by unit and FORGE tests (NC-288 detector).
  */
-export const IDEMPOTENCY_CLEANUP_ENABLED = false;
+export const IDEMPOTENCY_CLEANUP_ENABLED = true;
 
 /** D-2. */
 export const INVITE_DELETE_AFTER_EXPIRY_MS = 7 * DAY_MS;
@@ -292,7 +294,7 @@ export interface RetentionReport {
   readonly budgetExhausted: boolean;
 }
 
-/** The categories the hourly tick runs. Idempotency only if P-6 activation has been approved. */
+/** The categories the hourly tick runs. Idempotency is included while IDEMPOTENCY_CLEANUP_ENABLED (P-6) is on. */
 export function activeSweepCategories(idempotencyEnabled: boolean = IDEMPOTENCY_CLEANUP_ENABLED): SweepCategory[] {
   return [...(idempotencyEnabled ? (["idempotency"] as const) : []), "invites", "confirmationTokens", "previewThrottles"];
 }
