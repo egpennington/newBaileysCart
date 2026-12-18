@@ -1,0 +1,29 @@
+# New in BC-ELIG-03 (D-ELIG-3; contract amendment v0.1 ratified 2026-12-17; PL implementation authorization 2026-12-17; register v1.38).
+id: PL-PP-WP03-107
+name: "invites.accept access decision and error contract: canonical accessModeFor at the attempt's server time; READ_WRITE continues, READ_ONLY (at and after trialEndsAt) is INVITE_FAMILY_READ_ONLY (failed-precondition, non-retryable, 'Family is read-only.', empty details); an ACTIVE family with missing trial information fails closed with INTERNAL"
+feature: "commands/familySync.ts assertInviteAcceptAccess; contract/errors.ts"
+suite: PS-BILLING-LIFECYCLE
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: unit
+slice: "BC-ELIG-03 (local emulators and Android; nothing deployed)"
+slice_coverage: "PARTIAL. Local evidence; FORGE FULL, GAI D4 and hosted verification pending"
+preconditions:
+  - "develop@39b37e3 + the BC-ELIG-03 candidate (uncommitted; see C:/dev/bc-elig-03-evidence/)"
+steps:
+  - "D1 unit elig03LateInvitation.test.ts: access decision (T-1, T, T+1 day), C-12 simulated restored access (function), C-13 and other states, error contract and envelope"
+  - "D2 emulator elig03LateInvitation.test.ts C-02, C-03, C-13; e2e elig03Wire.test.ts"
+  - "D3 two-emulator journey late_invitation_journey.py (refusal path)"
+  - "Negative controls NC-291 (detector: FORGE self-test elig-03.test.mjs), NC-294 (D1), NC-296 (D1)"
+  - "Supporting static check (not a depth): FORGE self-test scripts/forge/tests/elig-03.test.mjs"
+expected:
+  - "Every check passes; each negative control is caught through its own test and mutation-specific assertion, its file restored and confirmed by SHA-256, with the full log kept"
+evidence:
+  - "C:/dev/bc-elig-03-evidence/"
+depths:
+  D1: "PASS: 8/8 applicable unit tests in elig03LateInvitation.test.ts: 'access decision' 6/6 and 'error contract' 2/2 (backend/unit-elig03-attempt2.log; the file's other 10 tests are the precedence group, attributed to PL-PP-WP03-108)"
+  D2: "PASS: emulator C-02, C-03, C-13 (backend/emulator-elig03-attempt3.log, 18/18 in the file); callable wire 1/1 (backend/e2e-elig03-attempt2.log)"
+  D3: "PASS: two-emulator customer journey, refusal shown and nothing written (journeys/run1/result.json, run1 12/12)"
+  D4: "PENDING: GAI independent challenge (not self-certified)"
+status: "PARTIAL: local D1/D2/D3 PASS; FORGE FULL and GAI D4 pending; hosted verification deferred (needs ELIG_HMAC_K1 and a separately approved hosted trial-boundary procedure), not passed. FORGE FULL is a separate gate, pending; FORGE self-tests are supporting static checks, not a depth"

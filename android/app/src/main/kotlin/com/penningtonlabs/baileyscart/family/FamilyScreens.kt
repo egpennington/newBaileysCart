@@ -339,7 +339,7 @@ private fun JoinDialog(state: JoinState, vm: FamilyViewModel) {
             body = ""
         }
         is JoinState.Problem -> {
-            title = "Can't use this invite"
+            title = state.title
             body = state.message
         }
         JoinState.Idle -> return

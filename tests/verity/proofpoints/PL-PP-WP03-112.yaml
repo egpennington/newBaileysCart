@@ -1,0 +1,28 @@
+# New in BC-ELIG-03 (D-ELIG-3; contract amendment v0.1 ratified 2026-12-17; PL implementation authorization 2026-12-17; register v1.38).
+id: PL-PP-WP03-112
+name: "Android join flow: INVITE_FAMILY_READ_ONLY shows the approved copy (heading 'This family's trial has ended' and the two-sentence message), is never retried automatically and offers no purchase; a code the build doesn't know (as the new code is to older builds) falls back to the generic non-retried message; customer journey D3 on two emulators"
+feature: "android app family/JoinFlow.kt, family/FamilyScreens.kt (dialog title)"
+suite: PS-BILLING-LIFECYCLE
+risk: high
+owner: CODI
+independent_reviewer: GAI
+level: e2e
+slice: "BC-ELIG-03 (local emulators and Android; nothing deployed)"
+slice_coverage: "PARTIAL. Local evidence; FORGE FULL, GAI D4 and hosted verification pending"
+preconditions:
+  - "develop@39b37e3 + the BC-ELIG-03 candidate (uncommitted; see C:/dev/bc-elig-03-evidence/)"
+steps:
+  - "D1 Android JoinFlowTest: aTrialEndedFamilyShowsTheApprovedCopyAndIsNotRetried, anUnknownNonRetryableCodeFallsBackToTheGenericMessageWithoutRetry"
+  - "D3 two-emulator journey (candidate app): approved heading and message on the device"
+  - "C-17 older client: the baseline app (develop@39b37e3) against the candidate backend"
+  - "Negative control NC-297 (D1 detector)"
+expected:
+  - "Every check passes; each negative control is caught through its own test and mutation-specific assertion, its file restored and confirmed by SHA-256, with the full log kept"
+evidence:
+  - "C:/dev/bc-elig-03-evidence/"
+depths:
+  D1: "PASS: Android JoinFlowTest 10/10 incl. the 2 new tests (android/app-unit-attempt2.log; android/junit-app-debug/)"
+  D2: "NOT_RUN: no Android integration test exercises the join flow against a backend at D2"
+  D3: "PASS: two-emulator customer journey, approved heading and message shown (journeys/run1/2-won-refusal.png; journeys/run1/result.json, run1 12/12). C-17 older client: the baseline app (develop@39b37e3, debug APK 0f864f3d…) against the candidate backend, run3 12/12 (c17/run3/result.json): generic fallback shown, one invitesAccept call and no retry in 45 s, invite unconsumed, eligibility unchanged, server envelope INVITE_FAMILY_READ_ONLY / retryable false; runs 1 and 2 INVALID (the Functions emulator failed to load the code: backend-specification timeout), kept"
+  D4: "PENDING: GAI independent challenge (not self-certified)"
+status: "PARTIAL: local D1/D3 PASS; FORGE FULL and GAI D4 pending; hosted verification deferred (needs ELIG_HMAC_K1 and a separately approved hosted trial-boundary procedure), not passed. FORGE FULL is a separate gate, pending; FORGE self-tests are supporting static checks, not a depth"

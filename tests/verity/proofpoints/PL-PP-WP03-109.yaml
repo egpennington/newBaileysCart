@@ -1,0 +1,28 @@
+# New in BC-ELIG-03 (D-ELIG-3; contract amendment v0.1 ratified 2026-12-17; PL implementation authorization 2026-12-17; register v1.38).
+id: PL-PP-WP03-109
+name: "A refused late acceptance makes no business mutation (every document in the database byte-identical before and after: invite not consumed, no membership or reverse edge, no membershipAccepted, no eligibility record or user field, no listMeta, no idempotency record) and preserves the recipient's eligibility disposition, eligible or ineligible"
+feature: "commands/familySync.ts invitesAcceptHandler; persistence/eligibility.ts (unchanged)"
+suite: PS-BILLING-LIFECYCLE
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "BC-ELIG-03 (local emulators and Android; nothing deployed)"
+slice_coverage: "PARTIAL. Local evidence; FORGE FULL, GAI D4 and hosted verification pending"
+preconditions:
+  - "develop@39b37e3 + the BC-ELIG-03 candidate (uncommitted; see C:/dev/bc-elig-03-evidence/)"
+steps:
+  - "D2 emulator elig03LateInvitation.test.ts C-02, C-03, C-06 (read-only), C-07, C-09, C-10, C-13 with whole-database before/after snapshots"
+  - "D2 e2e elig03Wire.test.ts (callable wire, production wiring)"
+  - "D3 two-emulator journey with server-side checks"
+  - "Negative controls NC-289, NC-290 (D2 detectors)"
+expected:
+  - "Every check passes; each negative control is caught through its own test and mutation-specific assertion, its file restored and confirmed by SHA-256, with the full log kept"
+evidence:
+  - "C:/dev/bc-elig-03-evidence/"
+depths:
+  D1: "NOT_RUN: no unit test proves the absence of database mutation (the D1 precedence tests only assert that the fake transaction recorded no write)"
+  D2: "PASS: emulator C-02, C-03, C-09, C-10, C-13 with whole-database snapshots; C-06 read-only concurrency (concurrent acceptances into a READ_ONLY family all refused, whole-database snapshot unchanged) and C-07 transaction retry (a retry crossing trialEndsAt refused, whole-database snapshot unchanged), group 'time, retry and concurrency' (backend/emulator-elig03-attempt3.log); callable wire 1/1 (backend/e2e-elig03-attempt2.log)"
+  D3: "PASS: two-emulator customer journey: invite unconsumed, no membership or reverse edge, no eligibility fact, then the customer's own trial granted (journeys/run1/result.json, run1 12/12)"
+  D4: "PENDING: GAI independent challenge (not self-certified)"
+status: "PARTIAL: local D2/D3 PASS; FORGE FULL and GAI D4 pending; hosted verification deferred (needs ELIG_HMAC_K1 and a separately approved hosted trial-boundary procedure), not passed. FORGE FULL is a separate gate, pending; FORGE self-tests are supporting static checks, not a depth"

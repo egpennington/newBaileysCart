@@ -29,3 +29,11 @@ proofpoints_in_bc_elig_01:
   - PL-PP-WP03-73 (partial)
   - PL-PP-WP03-79 (partial)
   - PL-PP-WP03-80 (partial)
+scope_note_bc_elig_03: "BC-ELIG-03 (D-ELIG-3; contract amendment v0.1 ratified 2026-12-17; PL local implementation authorization 2026-12-17; register v1.38): invites.accept refuses a new member into a READ_ONLY family with INVITE_FAMILY_READ_ONLY and writes nothing, so the recipient's own trial eligibility is untouched. Local emulator, Android and two-emulator evidence; FORGE, GAI D4 and hosted verification pending."
+proofpoints_in_bc_elig_03:
+  - PL-PP-WP03-107 (partial)
+  - PL-PP-WP03-108 (partial)
+  - PL-PP-WP03-109 (partial)
+  - PL-PP-WP03-110 (partial)
+  - PL-PP-WP03-111 (partial)
+  - PL-PP-WP03-112 (partial)

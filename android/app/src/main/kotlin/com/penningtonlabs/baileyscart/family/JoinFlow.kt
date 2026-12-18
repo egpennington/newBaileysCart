@@ -17,7 +17,8 @@ sealed interface JoinState {
 
     data class Joined(val family: FamilyRef) : JoinState
 
-    data class Problem(val message: String) : JoinState
+    /** [title] is the dialog heading; most problems share [JoinFlow.PROBLEM_TITLE]. */
+    data class Problem(val message: String, val title: String = JoinFlow.PROBLEM_TITLE) : JoinState
 }
 
 /**
@@ -102,6 +103,9 @@ class JoinFlow(
                 is CallResult.Rejected -> when (r.code) {
                     "EMAIL_VERIFICATION_REQUIRED" -> set(JoinState.NeedsVerification(code, preview))
                     "ALREADY_MEMBER" -> set(JoinState.Problem(ALREADY_MEMBER))
+                    // BC-ELIG-03 §9: the family's trial has ended; nothing was joined and nothing was
+                    // recorded against this account. Not retried (non-retryable); no purchase offer.
+                    "INVITE_FAMILY_READ_ONLY" -> set(JoinState.Problem(TRIAL_ENDED, TRIAL_ENDED_TITLE))
                     "RATE_LIMITED" -> set(JoinState.Problem(RATE_LIMITED))
                     else -> set(JoinState.Problem(if (r.retryable) UNREACHABLE else INVALID))
                 }
@@ -137,6 +141,13 @@ class JoinFlow(
     }
 
     companion object {
+        const val PROBLEM_TITLE = "Can't use this invite"
+
+        /** BC-ELIG-03 §9, approved copy (heading and message). */
+        const val TRIAL_ENDED_TITLE = "This family's trial has ended"
+        const val TRIAL_ENDED = "This family can't accept new members right now because its free trial has ended.\n\n" +
+            "This invitation has not affected your eligibility for your own free trial."
+
         /** AC-4: one message for every unusable invite. */
         const val INVALID = "This invite can't be used. Ask the family owner for a new one."
         const val NOT_A_CODE = "That isn't an invite code. Codes look like ABCD-EFGH-JKMN-PQRS."
