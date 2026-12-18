@@ -53,6 +53,13 @@ export interface SyncDeps {
    * wiring (index.ts) always provides it (FORGE self-test); without it only account facts are written.
    */
   readonly eligibility?: EligibilityDeps;
+  /**
+   * BC-ELIG-03 test seam (C-07, C-14 detectors): invites.accept awaits it inside each transaction attempt,
+   * after its reads and before any decision that follows them, with the 1-based attempt number. Tests use
+   * it to move the FakeClock or to end an attempt with a retryable error. Never set in production wiring
+   * (index.ts).
+   */
+  readonly afterAcceptReads?: (attempt: number) => Promise<void>;
 }
 
 /**
@@ -402,6 +409,20 @@ export function invitesCreateHandler(deps: SyncDeps, codeSource: () => string = 
   };
 }
 
+/**
+ * BC-ELIG-03 (D-ELIG-3; contract amendment §4, §5): may a valid invitation be accepted into this family
+ * now? Decided only by the canonical accessModeFor at the transaction attempt's server time:
+ * READ_WRITE continues; READ_ONLY (at or after trialEndsAt) is INVITE_FAMILY_READ_ONLY; anything else
+ * after the ACTIVE lifecycle check (NONE: an ACTIVE family with missing trial information) fails closed
+ * with INTERNAL. Throws before any write, so a refusal changes nothing.
+ */
+export function assertInviteAcceptAccess(family: { readonly lifecycleState: string; readonly trialEndsAtMillis: number | null }, nowMillis: number): void {
+  const access = accessModeFor(family, nowMillis);
+  if (access === "READ_WRITE") return;
+  if (access === "READ_ONLY") throw new DomainError("INVITE_FAMILY_READ_ONLY");
+  throw new DomainError("INTERNAL");
+}
+
 export interface InviteAcceptData {
   readonly familyId: string;
   readonly familyEpoch: number;
@@ -419,9 +440,11 @@ export function invitesAcceptHandler(deps: SyncDeps) {
     const inviteRef = db.doc(paths.invite(inviteCodeHash(request.code)));
     const ring = deps.eligibility ? loadKeys(deps.eligibility) : null;
     const email = deps.eligibility ? await verifiedEmailOf(deps.eligibility, actor.uid) : null;
+    let attempt = 0;
 
     return db.runTransaction(
       async (tx) => {
+        attempt += 1;
         await assertAccountNotDeleted(tx, db, actor.uid); // R2: no new data for an account being deleted
         const [idem, invite] = await tx.getAll(idemRef, inviteRef);
         if (idem?.exists) {
@@ -443,11 +466,19 @@ export function invitesAcceptHandler(deps: SyncDeps) {
         const familyRef = db.doc(paths.family(familyId));
         const memberRef = db.doc(paths.familyMember(familyId, actor.uid));
         const [familySnap, member, listMeta] = await tx.getAll(familyRef, memberRef, db.doc(paths.familyListMeta(familyId)));
+        await deps.afterAcceptReads?.(attempt);
         const family = familyLifecycleFrom(familySnap);
         if (family === null || family.lifecycleState !== "ACTIVE" || invite.get("familyEpoch") !== family.familyEpoch) {
           throw new DomainError("INVITE_INVALID");
         }
         if (family.ownerUid === actor.uid || member?.get("state") === "ACTIVE") throw new DomainError("ALREADY_MEMBER");
+        // BC-ELIG-03: no new member joins a READ_ONLY family; decided at this attempt's nowMillis, before
+        // the capacity check and before any eligibility read or write (D-ELIG-3).
+        const trialEndsAt = familySnap?.get("trialEndsAt");
+        assertInviteAcceptAccess(
+          { lifecycleState: family.lifecycleState, trialEndsAtMillis: trialEndsAt instanceof Timestamp ? trialEndsAt.toMillis() : null },
+          nowMillis,
+        );
         const members = await tx.get(db.collection(paths.familyMembers(familyId)));
         if (members.docs.filter((m) => m.get("state") === "ACTIVE").length >= FAMILY_MEMBER_CAPACITY) throw new DomainError("FAMILY_FULL");
         // BC-ELIG-01 (D-E3): a committed acceptance ends introductory-trial eligibility.

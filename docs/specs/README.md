@@ -36,3 +36,12 @@
 | `WP03_S1_F1_F2_HARDENING_BACKLOG_v1.0.md` | **Historical.** Superseded by backlog v1.1. Kept unmodified. | — |
 
 - A1 v0.2 amends the R-04 v0.4 API for Slice 1. The four R-04 v0.4 documents above are unchanged.
+
+## BC-ELIG-03: invites.accept access protection
+
+| File | Status | SHA-256 |
+|---|---|---|
+| `BC-ELIG-03_INVITES_ACCEPT_ACCESS_CONTRACT_AMENDMENT_v0.1.md` | **Ratified** by the PL in full on 2026-12-17, including §4.3 transaction-attempt semantics (D-ELIG-3; BC-LEGAL-02 ADR-01 decisions 05–08). Copied byte-for-byte from the CipherMuse ratified document. Supplements API v0.4, the A3-PLAY ELIG and R1b amendments and the authorization matrix. | `9310ab292544c60e17dcd7f13fb5c8eff3b8f9cb50b4215969726a693aa43a1c` |
+
+- `R-04/BaileysCart_R04_Authorization_Error_Matrix_v0.4.md` carries a BC-ELIG-03 controlled amendment: a notice near the top and an appended section. Its earlier rows, including the A2-D1D4 changes, are kept as they were.
+- Recorded in `docs/decisions/DECISION_REGISTER.md` v1.38 (BC-ELIG-03).

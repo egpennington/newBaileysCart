@@ -1,0 +1,28 @@
+# New in BC-ELIG-03 (D-ELIG-3; contract amendment v0.1 ratified 2026-12-17; PL implementation authorization 2026-12-17; register v1.38).
+id: PL-PP-WP03-111
+name: "Replay and compatibility: an acceptance committed before expiry whose response was lost replays as success after expiry with no further mutation; request-hash mismatch stays IDEMPOTENCY_KEY_REUSED; simulated restored READ_WRITE access permits acceptance (no billing); the wire carries failed-precondition / INVITE_FAMILY_READ_ONLY / retryable false"
+feature: "commands/familySync.ts invitesAcceptHandler; callable adapter (unchanged)"
+suite: PS-BILLING-LIFECYCLE
+risk: high
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "BC-ELIG-03 (local emulators and Android; nothing deployed)"
+slice_coverage: "PARTIAL. Local evidence; FORGE FULL, GAI D4 and hosted verification pending"
+preconditions:
+  - "develop@39b37e3 + the BC-ELIG-03 candidate (uncommitted; see C:/dev/bc-elig-03-evidence/)"
+steps:
+  - "D1 unit elig03LateInvitation.test.ts: C-12 simulated restored access on the decision function only"
+  - "D2 emulator elig03LateInvitation.test.ts C-08 (lost-response replay after expiry; request-hash mismatch), C-12"
+  - "D2 e2e elig03Wire.test.ts (failed-precondition / INVITE_FAMILY_READ_ONLY / retryable false / empty details)"
+  - "Negative control NC-295 (D2 detector)"
+expected:
+  - "Every check passes; each negative control is caught through its own test and mutation-specific assertion, its file restored and confirmed by SHA-256, with the full log kept"
+evidence:
+  - "C:/dev/bc-elig-03-evidence/"
+depths:
+  D1: "PASS (C-12 only): unit 'follows accessModeFor … (C-12)' on the decision function (backend/unit-elig03-attempt2.log); replay and wire behaviour have no unit test"
+  D2: "PASS: emulator C-08 (both), C-12 (backend/emulator-elig03-attempt3.log); callable wire 1/1 (backend/e2e-elig03-attempt2.log)"
+  D3: "NOT_RUN: lost-response replay and restored access are not reproduced through the UI"
+  D4: "PENDING: GAI independent challenge (not self-certified)"
+status: "PARTIAL: local D1/D2 PASS; FORGE FULL and GAI D4 pending; hosted verification deferred (needs ELIG_HMAC_K1 and a separately approved hosted trial-boundary procedure), not passed. FORGE FULL is a separate gate, pending; FORGE self-tests are supporting static checks, not a depth"

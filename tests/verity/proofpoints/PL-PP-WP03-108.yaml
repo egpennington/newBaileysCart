@@ -1,0 +1,27 @@
+# New in BC-ELIG-03 (D-ELIG-3; contract amendment v0.1 ratified 2026-12-17; PL implementation authorization 2026-12-17; register v1.38).
+id: PL-PP-WP03-108
+name: "invites.accept precedence: invalid, consumed or expired invite and closed family or epoch mismatch give INVITE_INVALID; an existing member or the owner gets ALREADY_MEMBER; then the read-only check; then FAMILY_FULL (a read-only family at capacity gets INVITE_FAMILY_READ_ONLY)"
+feature: "commands/familySync.ts invitesAcceptHandler"
+suite: PS-BILLING-LIFECYCLE
+risk: high
+owner: CODI
+independent_reviewer: GAI
+level: unit
+slice: "BC-ELIG-03 (local emulators and Android; nothing deployed)"
+slice_coverage: "PARTIAL. Local evidence; FORGE FULL, GAI D4 and hosted verification pending"
+preconditions:
+  - "develop@39b37e3 + the BC-ELIG-03 candidate (uncommitted; see C:/dev/bc-elig-03-evidence/)"
+steps:
+  - "D1 unit elig03LateInvitation.test.ts 'precedence' group: the real handler over the D1 fake (C-02, C-04, C-05, C-11, C-13, C-15, C-16, READ_WRITE at capacity, owner)"
+  - "D2 emulator elig03LateInvitation.test.ts C-04, C-05, C-11, C-15, C-16"
+  - "Negative control NC-292 (D1 detector)"
+expected:
+  - "Every check passes; each negative control is caught through its own test and mutation-specific assertion, its file restored and confirmed by SHA-256, with the full log kept"
+evidence:
+  - "C:/dev/bc-elig-03-evidence/"
+depths:
+  D1: "PASS: unit 'precedence' group, 10 tests (backend/unit-elig03-attempt2.log)"
+  D2: "PASS: emulator C-04, C-05, C-11, C-15, C-16 (backend/emulator-elig03-attempt3.log)"
+  D3: "NOT_RUN: the precedence combinations are not reproduced through the UI"
+  D4: "PENDING: GAI independent challenge (not self-certified)"
+status: "PARTIAL: local D1/D2 PASS; FORGE FULL and GAI D4 pending; hosted verification deferred (needs ELIG_HMAC_K1 and a separately approved hosted trial-boundary procedure), not passed. FORGE FULL is a separate gate, pending; FORGE self-tests are supporting static checks, not a depth"

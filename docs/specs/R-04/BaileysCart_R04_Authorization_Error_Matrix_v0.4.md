@@ -9,6 +9,8 @@
 
 > **Controlled amendment A2-D1D4 (Project Lead approved D-1–D-4, 2026-11-05).** This file was ratified as part of the R-04 v0.4 baseline with SHA-256 `1890c589bc07caa8ee934e7bcedb1addc21081bb73ceaebc2ddcad3b2c4c8498` (`R04_PROJECT_LEAD_RATIFICATION_RECORD_APPROVED.md`). Those ratified bytes are preserved unchanged at `develop@bdcbd9783c4a7d5859637fed542ecb6ef445cb7d` (git blob `8fd593de91c4e0aaab3eac1f6e3ba0c800a0140a`). The header lines above predate ratification and are kept as they were. The only changes made by A2-D1D4 are this notice, the row marked **[A2-D2]**, and the section "A2 controlled amendment D-1–D-4" at the end of this file. The amendment is recorded in `docs/decisions/DECISION_REGISTER.md` v1.13 (WP03-A2-D1D4). The companion text is in `API_SPEC_v0.4_CANONICAL.md`.
 
+> **Controlled amendment BC-ELIG-03 (Project Lead ratified BC-ELIG-03 v0.1, 2026-12-17; D-ELIG-3).** The only changes made by BC-ELIG-03 are this notice and the section "BC-ELIG-03 controlled amendment: invites.accept access" at the end of this file. The earlier rows for `invites.accept` are kept as they were; where they differ, the BC-ELIG-03 section governs `invites.accept`. Normative text: `docs/specs/BC-ELIG-03_INVITES_ACCEPT_ACCESS_CONTRACT_AMENDMENT_v0.1.md` (SHA-256 `9310ab292544c60e17dcd7f13fb5c8eff3b8f9cb50b4215969726a693aa43a1c`). Recorded in `docs/decisions/DECISION_REGISTER.md` v1.38 (BC-ELIG-03).
+
 **Error labels are candidate domain codes, not verified Firebase callable status mappings.** Authentication, current authorization, lifecycle, epoch, entitlement and idempotency checks must avoid protected-data leakage; exact precedence for historical opId replay OPEN.
 
 | Operation / condition | Actor / state | Outcome or candidate code | Side effects / retry |
@@ -100,3 +102,22 @@
 | `families.restore` | Owner | `ACTIVE` or `UNENTITLED_AWAITING_PAYMENT` (not in closure) | `FAMILY_NOT_CLOSED` (`failed-precondition`, 400, `retryable: false`) | No state, epoch, billing or token change |
 | `families.restore` exact committed replay | Owner, re-verified | Epoch advanced since the original commit | Original cached result (D-1) | No further mutation or epoch advancement |
 | `families.prepareLifecycleConfirmation` (**PLANNED**, not implemented) | Non-owner | Any | `OWNER_REQUIRED` | No token issued |
+
+---
+
+## BC-ELIG-03 controlled amendment: invites.accept access
+
+> **Amendment notice (BC-ELIG-03).** These rows restate, for `invites.accept`, the precedence and dispositions of the ratified contract amendment `BC-ELIG-03_INVITES_ACCEPT_ACCESS_CONTRACT_AMENDMENT_v0.1.md` §4–§8. That document governs. After the existing idempotency replay, the order is: server time of the transaction attempt; invite existence and consumption; invite expiry; family existence, lifecycle and epoch; already a member or the owner; canonical `accessModeFor`; capacity; eligibility reads and writes.
+
+| Operation/scenario | Actor | State | Expected disposition | Side effects |
+|---|---|---|---|---|
+| `invites.accept` unknown, consumed or expired invite | Verified UID | Any family state | `INVITE_INVALID` (`not-found`, `retryable: false`) | None |
+| `invites.accept` family not ACTIVE or epoch mismatch | Verified UID | Closing, deletion-pending or stale epoch | `INVITE_INVALID` | None |
+| `invites.accept` caller already ACTIVE member or owner | Member or owner | Any access mode | `ALREADY_MEMBER` (`failed-precondition`, `retryable: false`) | None |
+| `invites.accept` valid invite | Verified UID | ACTIVE, access mode `READ_ONLY` (at or after `trialEndsAt`, server time of the attempt) | `INVITE_FAMILY_READ_ONLY` (`failed-precondition`, `retryable: false`, message "Family is read-only.", empty details) | **None:** invite not consumed; no membership, reverse edge, `membershipAccepted`, eligibility record or user field change; no list metadata; no idempotency record. No revocation or local purge on the client. |
+| `invites.accept` valid invite | Verified UID | ACTIVE with missing trial information (access mode `NONE`), or any other unexpected access state | `INTERNAL` (fail closed) | None |
+| `invites.accept` valid invite | Verified UID | ACTIVE, `READ_WRITE`, six active members | `FAMILY_FULL` | None |
+| `invites.accept` valid invite | Verified UID | ACTIVE, `READ_WRITE` | Fresh membership | Atomic consume; `MEMBERSHIP_ACCEPTED` recorded (A3-PLAY ELIG) |
+| `invites.accept` exact committed replay | Same UID, same `opId` and request | Membership still ACTIVE; family now `READ_ONLY` | Original cached success | No further mutation; never retroactively refused |
+| `invites.accept` attempt that decided before `trialEndsAt` and commits after it without a retry | Verified UID | — | Success (§4.3 transaction-attempt semantics) | As for a fresh membership |
+| `invites.accept` retry after contention | Verified UID | Retry at or after `trialEndsAt` | Fresh server time; `INVITE_FAMILY_READ_ONLY` | None |

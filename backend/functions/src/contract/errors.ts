@@ -53,7 +53,9 @@ export type DomainErrorCode =
   | "RECENT_SIGN_IN_REQUIRED"
   | "ACCOUNT_DELETION_BLOCKED"
   // BC-ELIG-01 (A3-PLAY ELIG amendment): an ineligible create while billing is not offered.
-  | "SUBSCRIPTION_REQUIRED";
+  | "SUBSCRIPTION_REQUIRED"
+  // BC-ELIG-03 (D-ELIG-3): invites.accept into a family whose access mode is READ_ONLY.
+  | "INVITE_FAMILY_READ_ONLY";
 
 interface ErrorSpec {
   readonly canonical: FunctionsErrorCode;
@@ -156,6 +158,8 @@ export const ERROR_SPECS: Readonly<Record<DomainErrorCode, ErrorSpec>> = {
   // R2 account.delete: an owned family has a paid or unresolved billing obligation; nothing was changed.
   ACCOUNT_DELETION_BLOCKED: { canonical: "failed-precondition", retryable: false, message: "Account deletion is blocked." },
   SUBSCRIPTION_REQUIRED: { canonical: "failed-precondition", retryable: false, message: "A subscription is required." },
+  // BC-ELIG-03 §6: a valid invite into a READ_ONLY family. Nothing is written; details stay empty.
+  INVITE_FAMILY_READ_ONLY: { canonical: "failed-precondition", retryable: false, message: "Family is read-only." },
 };
 
 export class DomainError extends Error {

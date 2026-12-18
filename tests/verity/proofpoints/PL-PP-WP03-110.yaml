@@ -1,0 +1,26 @@
+# New in BC-ELIG-03 (D-ELIG-3; contract amendment v0.1 ratified 2026-12-17; PL implementation authorization 2026-12-17; register v1.38).
+id: PL-PP-WP03-110
+name: "Time, retry and concurrency: a transaction retry crossing trialEndsAt takes fresh server time and refuses with no mutation; an attempt that decided before trialEndsAt and commits afterwards without a retry succeeds (ratified §4.3); concurrent acceptances keep a single winner (READ_WRITE) or all refuse (READ_ONLY)"
+feature: "commands/familySync.ts invitesAcceptHandler (test-only afterAcceptReads seam, never wired in production)"
+suite: PS-BILLING-LIFECYCLE
+risk: high
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "BC-ELIG-03 (local emulators and Android; nothing deployed)"
+slice_coverage: "PARTIAL. Local evidence; FORGE FULL, GAI D4 and hosted verification pending"
+preconditions:
+  - "develop@39b37e3 + the BC-ELIG-03 candidate (uncommitted; see C:/dev/bc-elig-03-evidence/)"
+steps:
+  - "D2 emulator elig03LateInvitation.test.ts C-06 (READ_WRITE single winner; READ_ONLY all refused), C-07 (retry across trialEndsAt; injected ABORTED through the test-only seam, the Admin SDK retry path), C-14 (no retry, success)"
+  - "Negative control NC-293 (D2 detector)"
+expected:
+  - "Every check passes; each negative control is caught through its own test and mutation-specific assertion, its file restored and confirmed by SHA-256, with the full log kept"
+evidence:
+  - "C:/dev/bc-elig-03-evidence/"
+depths:
+  D1: "NOT_RUN: transaction attempts, retries and concurrency have no unit-level test"
+  D2: "PASS: emulator C-06 (both), C-07, C-14 (backend/emulator-elig03-attempt3.log)"
+  D3: "NOT_RUN: retries, attempt timing and concurrency are not reproduced through the UI"
+  D4: "PENDING: GAI independent challenge (not self-certified)"
+status: "PARTIAL: local D2 PASS; FORGE FULL and GAI D4 pending; hosted verification deferred (needs ELIG_HMAC_K1 and a separately approved hosted trial-boundary procedure), not passed. FORGE FULL is a separate gate, pending; FORGE self-tests are supporting static checks, not a depth"

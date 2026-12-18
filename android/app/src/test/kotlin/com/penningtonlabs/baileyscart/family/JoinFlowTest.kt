@@ -118,6 +118,40 @@ class JoinFlowTest {
         assertEquals(setOf(JoinFlow.INVALID), messages)
     }
 
+    /** BC-ELIG-03 (PL-PP-WP03-112): a late acceptance into a family whose trial has ended. */
+    @Test
+    fun aTrialEndedFamilyShowsTheApprovedCopyAndIsNotRetried() {
+        flow.offerCode(code)
+        backend.previews.removeAt(0)(CallResult.Ok(parks))
+        flow.confirmJoin()
+        backend.accepts.removeAt(0).second(CallResult.Rejected("INVITE_FAMILY_READ_ONLY", false))
+        assertEquals(
+            "the approved BC-ELIG-03 copy",
+            JoinState.Problem(
+                "This family can't accept new members right now because its free trial has ended.\n\n" +
+                    "This invitation has not affected your eligibility for your own free trial.",
+                "This family's trial has ended",
+            ),
+            flow.state,
+        )
+        assertEquals("a read-only refusal is never retried automatically", 1, accepts())
+        val text = (flow.state as JoinState.Problem).let { it.title + " " + it.message }.lowercase()
+        for (banned in listOf("subscri", "purchase", "buy", "upgrade", "ask the family owner for a new", "you are eligible", "you're eligible")) {
+            assertTrue("no '$banned' in the refusal copy", !text.contains(banned))
+        }
+    }
+
+    /** BC-ELIG-03 C-17: a code this build doesn't know (as INVITE_FAMILY_READ_ONLY is to older builds) is the generic, non-retried message. */
+    @Test
+    fun anUnknownNonRetryableCodeFallsBackToTheGenericMessageWithoutRetry() {
+        flow.offerCode(code)
+        backend.previews.removeAt(0)(CallResult.Ok(parks))
+        flow.confirmJoin()
+        backend.accepts.removeAt(0).second(CallResult.Rejected("A_CODE_FROM_A_NEWER_SERVER", false))
+        assertEquals(JoinState.Problem(JoinFlow.INVALID, JoinFlow.PROBLEM_TITLE), flow.state)
+        assertEquals(1, accepts())
+    }
+
     @Test
     fun aRetriedJoinOfTheSameCodeIsTheSameOperation() {
         flow.offerCode(code)
