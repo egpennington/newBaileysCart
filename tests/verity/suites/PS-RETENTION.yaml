@@ -39,3 +39,13 @@ proofpoints_in_bc_ret_01:
 scope_note_nc_integrity_01: "NC-INTEGRITY-01 (PL authorization 2026-12-15): the negative-control runner binds verdicts to the intended test; CipherMuse made it blocking for idempotency cleanup activation (BC-RET-01-ACTIVATION)."
 proofpoints_in_nc_integrity_01:
   - PL-PP-WP03-106 (partial)
+scope_note_bc_del_02: "BC-DEL-02 (F-1 corrective specification; PL ratified F1-D1 to F1-D4 and authorized local implementation 2026-12-18): other members' invitedBy naming a deleted account is cleared on both membership documents (A3-PLAY R2 §4), at account deletion, at the purge and by a one-time attribution-only remediation; invites.accept stops collecting it; the collection-group index is declared. Local evidence; FORGE, GAI D4 and hosted steps (O-5, O-6) pending."
+proofpoints_in_bc_del_02:
+  - PL-PP-WP03-113 (partial)
+  - PL-PP-WP03-114 (partial)
+  - PL-PP-WP03-115 (partial)
+  - PL-PP-WP03-116 (partial)
+  - PL-PP-WP03-117 (partial)
+  - PL-PP-WP03-118 (partial)
+  - PL-PP-WP03-119 (partial)
+  - PL-PP-WP03-120 (partial)

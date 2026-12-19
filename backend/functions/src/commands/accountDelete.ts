@@ -32,7 +32,7 @@ import { toRfc3339 } from "../domain/clock.js";
 import { isRecentAuth } from "../domain/confirmation.js";
 import { combineLiability, decideCloseOutcome, decideRelease } from "../domain/lifecycle.js";
 import type { ClosureCase, ProviderLiability } from "../domain/lifecycle.js";
-import type { AccountAuthPort, DeletionStep } from "../persistence/accountDeletion.js";
+import type { AccountAuthPort, CleanupHooks, DeletionStep } from "../persistence/accountDeletion.js";
 import { deletionRecordRef, pendingRecordDoc } from "../persistence/accountDeletion.js";
 import { caseFrom, familyLifecycleFrom, localBillingFrom, sameBilling, writeReleaseMilestone } from "../persistence/lifecycleStore.js";
 import type { FamilyLifecycle, LocalBilling } from "../persistence/lifecycleStore.js";
@@ -57,6 +57,8 @@ export interface AccountDeleteDeps {
   readonly failBefore?: (step: DeletionStep | "finalize") => void;
   /** Test hook: runs between the liability check and the revocation transaction (race injection). */
   readonly afterLiabilityCheck?: () => Promise<void>;
+  /** Test hook (BC-DEL-02): observation and failure points inside the attribution cleanup. */
+  readonly cleanupHooks?: CleanupHooks;
 }
 
 const CLOSABLE = new Set(["ACTIVE", "UNENTITLED_AWAITING_PAYMENT"]);
@@ -95,7 +97,7 @@ export function accountDeleteHandler(deps: AccountDeleteDeps) {
       let outcome: string;
       try {
         outcome = await processAccountDeletion(
-          { db, clock: deps.clock, auth: deps.auth, ...(deps.log ? { log: deps.log } : {}), ...(deps.failBefore ? { failBefore: deps.failBefore } : {}) },
+          { db, clock: deps.clock, auth: deps.auth, ...(deps.log ? { log: deps.log } : {}), ...(deps.failBefore ? { failBefore: deps.failBefore } : {}), ...(deps.cleanupHooks ? { cleanupHooks: deps.cleanupHooks } : {}) },
           recordRef,
         );
       } catch {

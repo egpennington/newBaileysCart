@@ -1,0 +1,29 @@
+# New in BC-DEL-02 (reverse-membership attribution cleanup; F-1 corrective specification; PL ratified F1-D1 to F1-D4 and authorized local implementation 2026-12-18; register v1.39).
+id: PL-PP-WP03-116
+name: "Historical remediation (scripts/ops/scrub-reverse-edges.mjs) clears invitedBy, attribution only, on every attributed reverse edge AND family member document, whatever the family's lifecycle state (R02-D1, R02-D2): dry-run writes nothing (not even same-value writes) and prints counts only, by collection and family state; apply re-reads each document in its own transaction and clears it only if it still exists and still carries the value seen at selection; never recreates; idempotent; paged; a closing dry-run reports clean only when a complete traversal of both collections finds nothing, and a failed query is never reported as zero; refuses unapproved projects and key files (C-6; CM-F1-02; CM-F1-03)"
+feature: "ops/scrubReverseEdges.ts (shouldClearAttribution, familyCategory, isFamilyMemberPath); ops/cli.ts runReverseEdgeRemediation; scripts/ops/scrub-reverse-edges.mjs"
+suite: PS-RETENTION
+risk: high
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "BC-DEL-02 (local emulators; nothing deployed)"
+slice_coverage: "PARTIAL. Local evidence; FORGE FULL, GAI D4 and hosted verification pending"
+preconditions:
+  - "develop@244bd4a + the BC-DEL-02 candidate (uncommitted; see C:/dev/bc-del-02-evidence/)"
+steps:
+  - "D1 unit del02Contract.test.ts shouldClearAttribution (the in-transaction apply decision); familyCategory and isFamilyMemberPath (supporting)"
+  - "D2 emulator A-1 to A-8 (R2; both collections), operator script against the emulator. Superseded V1/V2 tests T5(a), CM-F1-02, CM-F1-03 remediation (kept in evidence review-r2/superseded-v2-c6-test-block.ts.txt)"
+  - "D3 journey step 7 (script as a separate process; run2 for R2)"
+  - "FORGE self-test bc-del-02.test.mjs script guards (supporting)"
+  - "Negative controls NC-314 to NC-320, NC-322, NC-323 (R2); NC-321 (index, static). NC-306 to NC-308 SUPERSEDED (their bound tests and, for NC-307, the family revalidation they targeted no longer exist)"
+expected:
+  - "Every check passes; each negative control is caught through its own test and mutation-specific assertion, its file restored and confirmed by SHA-256, with the full log kept"
+evidence:
+  - "C:/dev/bc-del-02-evidence/"
+depths:
+  D1: "PASS: shouldClearAttribution 4/4, the in-transaction apply decision (document still exists and still carries the selected value) (del02Contract.test.ts; R2 (PL R02-D1/D2, 2026-12-19)); familyCategory and isFamilyMemberPath unit tests are supporting (reporting and path guard)"
+  D2: "PASS (R2): emulator A-1 (live ACTIVE family; whole-database diff = invitedBy on 4 documents; state kept; session, members.list and items.add still work), A-2 (DELETION_PENDING with purge in FAILED_REVIEW; job, family and members list unchanged), A-3 (CLOSING; restore still succeeds), A-4 (absent and purged), A-5 (deleted and changed documents after selection, both collections: skipped, never recreated), A-6 (dry-run: dump with update times unchanged; counts by collection and family state), A-7 (closing dry-run clean in both collections; a member document alone keeps it not clean; a failed query in either collection rejects), A-8 (pages, interrupted, rerun completes), operator script (counts only; refusals print nothing; closing clean); full emulator run 620/620 (review-r2/logs/cand-emulator-full.log); final targeted run 23/23 (review-r2/logs/final-del02-suite.log)"
+  D3: "PASS (R2): D3 journey run2 step 7: operator script as a separate process: dry-run 2 reverse edges + 1 member document (absent family and a live family), nothing written; apply cleared 2 + 1, every other field equal; the member keeps READ_WRITE access; closing dry-run clean true (journeys/run2/result.json, PASS 8/8)"
+  D4: "PENDING: GAI independent challenge (not self-certified)"
+status: "PARTIAL: local evidence; FORGE FULL and GAI D4 pending; hosted dry-run, apply and closing dry-run (obligation O-6, deployment step DS-3) NOT_RUN, separately authorized. R2 (PL R02-D1/D2, 2026-12-19). FORGE FULL is a separate gate, pending; FORGE self-tests are supporting static checks, not a depth"
