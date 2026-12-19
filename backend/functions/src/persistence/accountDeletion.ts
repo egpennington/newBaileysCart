@@ -21,8 +21,8 @@
  * valid for up to 1 hour after refresh-token revocation, so the guard outlives them (2 hours).
  */
 import { createHash } from "node:crypto";
-import type { DocumentReference, Firestore, Query, Transaction, WriteBatch } from "firebase-admin/firestore";
-import { Timestamp } from "firebase-admin/firestore";
+import type { DocumentReference, DocumentSnapshot, Firestore, Query, Transaction, WriteBatch } from "firebase-admin/firestore";
+import { FieldPath, Timestamp } from "firebase-admin/firestore";
 import { DomainError } from "../contract/errors.js";
 import { SCHEMA_VERSION, paths } from "./paths.js";
 
@@ -143,20 +143,117 @@ const deleteAll = (db: Firestore, query: Query) => forEachChunk(query, (b, ref) 
 const setNull = (db: Firestore, query: Query, field: string) => forEachChunk(query, (b, ref) => b.update(ref, { [field]: null }), db);
 const redact = (db: Firestore, query: Query, field: string) => forEachChunk(query, (b, ref) => b.update(ref, { [field]: REDACTED_UID }), db);
 
+// ---------------------------------------------------------------------------------------------
+// BC-DEL-02: reverse-membership attribution (`invitedBy`) cleanup. A3-PLAY R2 §4 requires every
+// other member's `invitedBy` naming the account to become null. Until BC-DEL-02, invites.accept
+// wrote it to BOTH membership documents (families/{fid}/members/{m} and the reverse edge
+// users/{m}/memberships/{fid}); only the first was cleared. Nothing reads the field.
+//
+// Every write below is a per-document transaction that re-reads the document first and changes
+// only `invitedBy`, only while it still names the subject. An absent document is skipped and never
+// recreated (update, never set or merge). Queries are paged by document cursor, so documents whose
+// field has just been nulled cannot cause a later one to be skipped.
+// ---------------------------------------------------------------------------------------------
+
+/** Documents per page in the transactional attribution passes (each document is its own transaction). */
+export const ATTRIBUTION_PAGE = 100;
+
+/** Test-only observation and failure points. Never set in production wiring (structural FORGE test). */
+export type CleanupPoint =
+  | { readonly kind: "familyAttributionDone" } // C-2 finished for every family; C-3 not started
+  | { readonly kind: "residuePageSelected"; readonly refs: readonly DocumentReference[] } // C-3 / C-6: page read, no transaction yet
+  | { readonly kind: "residuePageDone"; readonly count: number } // C-3 / C-6: that page's transactions committed
+  | { readonly kind: "membersPageRead"; readonly ids: readonly string[] } // C-1: members page read, no edge transaction yet
+  | { readonly kind: "beforeContentDelete" } // C-1: scrub and attestation done; content deletion not started
+  | { readonly kind: "beforeSelect"; readonly collection: string }; // C-6: before a collection's selection query
+
+export interface CleanupHooks {
+  /** Overrides ATTRIBUTION_PAGE (pagination tests). */
+  readonly pageSize?: number;
+  readonly at?: (point: CleanupPoint) => void | Promise<void>;
+}
+
+/** True for `users/{uid}/memberships/{familyId}`: the only collection named "memberships". */
+export function isReverseEdgePath(path: string): boolean {
+  return /^users\/[^/]+\/memberships\/[^/]+$/.test(path);
+}
+
+/** Page through `query` by document cursor; `visit` runs once per document, in order. */
+export async function forEachPage(
+  query: Query,
+  pageSize: number,
+  visit: (docs: readonly DocumentSnapshot[]) => Promise<void>,
+): Promise<number> {
+  let last: DocumentSnapshot | null = null;
+  let total = 0;
+  for (;;) {
+    const page = await (last === null ? query : query.startAfter(last)).limit(pageSize).get();
+    if (page.empty) return total;
+    await visit(page.docs);
+    total += page.size;
+    last = page.docs[page.docs.length - 1] ?? null;
+    if (page.size < pageSize) return total;
+  }
+}
+
+/**
+ * C-2: for one family, every member whose `invitedBy` names the uid has BOTH documents cleared in
+ * one transaction: the family's member document and that member's reverse edge.
+ */
+async function clearFamilyAttribution(db: Firestore, familyId: string, uid: string, pageSize: number): Promise<void> {
+  const members = db.collection(paths.familyMembers(familyId)).where("invitedBy", "==", uid).orderBy(FieldPath.documentId());
+  await forEachPage(members, pageSize, async (docs) => {
+    for (const m of docs) {
+      const memberRef = db.doc(paths.familyMember(familyId, m.id));
+      const edgeRef = db.doc(paths.userMembership(m.id, familyId));
+      await db.runTransaction(async (tx) => {
+        const [member, edge] = await tx.getAll(memberRef, edgeRef);
+        if (member?.exists && member.get("invitedBy") === uid) tx.update(memberRef, { invitedBy: null });
+        if (edge?.exists && edge.get("invitedBy") === uid) tx.update(edgeRef, { invitedBy: null });
+      });
+    }
+  });
+}
+
+/**
+ * C-3: residue anywhere, found by uid alone (independent of whether the family, its members list
+ * or its purge still exist). Needs the `memberships.invitedBy` collection-group index in hosted
+ * (backend/firestore.indexes.json); without it the query fails, the step fails and is retried, and
+ * the record reaches FAILED_REVIEW: fail closed, never skipped.
+ */
+async function clearResidueByUid(db: Firestore, uid: string, hooks: CleanupHooks | undefined): Promise<void> {
+  const residue = db.collectionGroup("memberships").where("invitedBy", "==", uid).orderBy(FieldPath.documentId());
+  await forEachPage(residue, hooks?.pageSize ?? ATTRIBUTION_PAGE, async (docs) => {
+    const refs = docs.map((d) => d.ref).filter((ref) => isReverseEdgePath(ref.path));
+    await hooks?.at?.({ kind: "residuePageSelected", refs });
+    for (const ref of refs) {
+      await db.runTransaction(async (tx) => {
+        const edge = await tx.get(ref);
+        // CM-F1-01: re-read and revalidate; attribution only.
+        if (edge.exists && edge.get("invitedBy") === uid) tx.update(ref, { invitedBy: null });
+      });
+    }
+    await hooks?.at?.({ kind: "residuePageDone", count: refs.length });
+  });
+}
+
 /**
  * Idempotent: every query selects only documents that still name the uid, so a rerun after a
  * partial failure finishes the rest and changes nothing already done.
  */
-export async function deleteAccountData(db: Firestore, uid: string, familyIds: readonly string[]): Promise<void> {
+export async function deleteAccountData(db: Firestore, uid: string, familyIds: readonly string[], hooks?: CleanupHooks): Promise<void> {
+  const pageSize = hooks?.pageSize ?? ATTRIBUTION_PAGE;
   for (const familyId of familyIds) {
     const family = db.doc(paths.family(familyId));
     // Shared list items stay with the family (R-2); only the attribution goes.
     await setNull(db, family.collection("items").where("createdBy", "==", uid), "createdBy");
     await setNull(db, family.collection("items").where("lastActorUid", "==", uid), "lastActorUid");
-    await setNull(db, family.collection("members").where("invitedBy", "==", uid), "invitedBy");
+    await clearFamilyAttribution(db, familyId, uid, pageSize);
     // The account's own membership record goes entirely (rules deny a missing membership).
     await db.doc(paths.familyMember(familyId, uid)).delete();
   }
+  await hooks?.at?.({ kind: "familyAttributionDone" });
+  await clearResidueByUid(db, uid, hooks);
   await deleteAll(db, db.collection("invites").where("createdBy", "==", uid));
   await setNull(db, db.collection("invites").where("consumedBy", "==", uid), "consumedBy");
   await deleteAll(db, db.collection("idempotency").where("actorUid", "==", uid));
@@ -176,6 +273,9 @@ export async function remainingReferences(db: Firestore, uid: string): Promise<s
   await add(db.collectionGroup("items").where("createdBy", "==", uid));
   await add(db.collectionGroup("items").where("lastActorUid", "==", uid));
   await add(db.collectionGroup("members").where("invitedBy", "==", uid));
+  // BC-DEL-02 C-7: reverse-edge attribution anywhere, and the lifecycle-confirmation pointer (WP-D F-2).
+  await add(db.collectionGroup("memberships").where("invitedBy", "==", uid));
+  await add(db.collection("lifecycleConfirmations").where("ownerUid", "==", uid));
   await add(db.collection("invites").where("createdBy", "==", uid));
   await add(db.collection("invites").where("consumedBy", "==", uid));
   await add(db.collection("idempotency").where("actorUid", "==", uid));

@@ -45,3 +45,11 @@
 
 - `R-04/BaileysCart_R04_Authorization_Error_Matrix_v0.4.md` carries a BC-ELIG-03 controlled amendment: a notice near the top and an appended section. Its earlier rows, including the A2-D1D4 changes, are kept as they were.
 - Recorded in `docs/decisions/DECISION_REGISTER.md` v1.38 (BC-ELIG-03).
+
+## BC-DEL-02: membership attribution (`invitedBy`)
+
+| File | Status | SHA-256 |
+|---|---|---|
+| `BC-DEL-02_MEMBERSHIP_ATTRIBUTION_CONTRACT_NOTE.md` | **Controlled note**, written by CODI from the PL-ratified decisions F1-D1 to F1-D4 (2026-12-18). Effective only when BC-DEL-02 is verified and merged. `invites.accept` stops storing `invitedBy`. The A3-PLAY R2 §4 requirement ("Other members' `invitedBy` naming the account → Set to `null`") is met on both membership documents. Includes deployment sequence DS-1 to DS-4. Updated for PL R02-D1/D2 (2026-12-19): remediation covers every attributed reverse edge and member document; DS-1 needs both collection-group indexes READY; DS-3 ends with a closing dry-run that must report zero. | — |
+
+- `BC-PLAY-READY-01_A3-PLAY_R2_CONTRACT_AMENDMENT.md` stays byte-identical: its §4 requirement is unchanged.

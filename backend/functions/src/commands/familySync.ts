@@ -492,7 +492,8 @@ export function invitesAcceptHandler(deps: SyncDeps) {
           familyEpoch: family.familyEpoch,
           role: "MEMBER" as const,
         });
-        const edge = { role: "MEMBER", state: "ACTIVE", joinedAt: now, invitedBy: invite.get("createdBy") as string };
+        // BC-DEL-02 C-4 (PL F1-D1): no `invitedBy` on either membership document; nothing reads it.
+        const edge = { role: "MEMBER", state: "ACTIVE", joinedAt: now };
         tx.set(memberRef, edge);
         tx.set(db.doc(paths.userMembership(actor.uid, familyId)), edge);
         tx.update(inviteRef, { consumedBy: actor.uid, consumedAt: now });
