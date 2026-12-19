@@ -24,12 +24,12 @@
  */
 import type { DocumentReference, DocumentSnapshot, Firestore, Query } from "firebase-admin/firestore";
 import { randomUUID } from "node:crypto";
-import { FieldValue, Timestamp } from "firebase-admin/firestore";
+import { FieldPath, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { logger } from "firebase-functions";
 import type { Clock } from "../domain/clock.js";
 import { MAX_PROVIDER_ATTEMPTS, retryDelayMs } from "../domain/lifecycle.js";
-import type { AccountAuthPort, DeletionStep } from "../persistence/accountDeletion.js";
-import { DELETION_STEPS, REDACTED_UID, completedRecordDoc, deleteAccountData } from "../persistence/accountDeletion.js";
+import type { AccountAuthPort, CleanupHooks, DeletionStep } from "../persistence/accountDeletion.js";
+import { ATTRIBUTION_PAGE, DELETION_STEPS, REDACTED_UID, completedRecordDoc, deleteAccountData, forEachPage } from "../persistence/accountDeletion.js";
 import { SCHEMA_VERSION, paths } from "../persistence/paths.js";
 
 export type WorkLog = (message: string, fields: Readonly<Record<string, string | number>>) => void;
@@ -42,6 +42,8 @@ export interface DeletionWorkDeps {
   readonly log?: WorkLog;
   /** Test hook: throw before the named step (failure injection before and after Auth deletion). */
   readonly failBefore?: (step: DeletionStep | "finalize") => void;
+  /** Test hook (BC-DEL-02): observation and failure points inside the attribution cleanup. */
+  readonly cleanupHooks?: CleanupHooks;
 }
 
 export type AccountDeletionOutcome = "COMPLETED" | "RETRY_SCHEDULED" | "FAILED_REVIEW" | "NOT_PENDING" | "IN_PROGRESS";
@@ -114,7 +116,7 @@ export async function processAccountDeletion(deps: DeletionWorkDeps, ref: Docume
       if (steps[step] === true) continue;
       deps.failBefore?.(step);
       if (step === "authDisabled") await deps.auth.disable(uid);
-      else if (step === "dataDeleted") await deleteAccountData(deps.db, uid, familyIds as string[]);
+      else if (step === "dataDeleted") await deleteAccountData(deps.db, uid, familyIds as string[], deps.cleanupHooks);
       else await deps.auth.remove(uid);
       steps[step] = true;
       await ref.update({ [`steps.${step}`]: true });
@@ -161,6 +163,8 @@ export interface PurgeDeps {
   readonly log?: WorkLog;
   /** Test hook: throw after the subcollections are gone but before the family record is rewritten. */
   readonly failBeforeRecord?: () => void;
+  /** Test hook (BC-DEL-02): observation and failure points in the reverse-edge scrub (C-1). */
+  readonly cleanupHooks?: CleanupHooks;
 }
 
 export type PurgeOutcome = "PURGED" | "RETRY_SCHEDULED" | "FAILED_REVIEW" | "NOT_PENDING" | "IN_PROGRESS";
@@ -176,6 +180,62 @@ async function deleteQuery(db: Firestore, query: Query): Promise<void> {
     await batch.commit();
     if (page.size < BATCH) return;
   }
+}
+
+/**
+ * BC-DEL-02 C-1: the change one reverse edge needs when its family is purged, or null when it needs
+ * none. Attribution is removed whatever the edge's state; an ACTIVE edge also ends (FAMILY_DELETED).
+ */
+export function purgeEdgeUpdate(edge: { readonly state: unknown; readonly invitedBy: unknown }, ended: Readonly<Record<string, unknown>>): Record<string, unknown> | null {
+  const update: Record<string, unknown> = {};
+  if (edge.invitedBy !== undefined && edge.invitedBy !== null) update["invitedBy"] = null;
+  if (edge.state === "ACTIVE") Object.assign(update, ended);
+  return Object.keys(update).length > 0 ? update : null;
+}
+
+/**
+ * C-1: every member document of the family, in any state, page by page: its reverse edge is
+ * re-read in its own transaction and, if present, cleared (purgeEdgeUpdate). An absent edge (for
+ * example, deleted by that member's concurrent account deletion) is skipped and never recreated.
+ * The members list itself is NOT touched here: it is deleted only after this returns, so a failure
+ * part-way leaves it intact and the retry walks it again. Returns the number of reverse edges that
+ * exist and are now clean.
+ */
+async function scrubReverseEdges(db: Firestore, familyId: string, nowMillis: number, hooks: CleanupHooks | undefined): Promise<number> {
+  const ended = { state: "REVOKED", endReason: "FAMILY_DELETED", revokedAt: Timestamp.fromMillis(nowMillis) };
+  let clean = 0;
+  const members = db.collection(paths.familyMembers(familyId)).orderBy(FieldPath.documentId());
+  await forEachPage(members, hooks?.pageSize ?? ATTRIBUTION_PAGE, async (docs) => {
+    await hooks?.at?.({ kind: "membersPageRead", ids: docs.map((m) => m.id) });
+    for (const m of docs) {
+      const edgeRef = db.doc(paths.userMembership(m.id, familyId));
+      const present = await db.runTransaction(async (tx) => {
+        const edge = await tx.get(edgeRef);
+        if (!edge.exists) return false;
+        const update = purgeEdgeUpdate({ state: edge.get("state"), invitedBy: edge.get("invitedBy") }, ended);
+        if (update !== null) tx.update(edgeRef, update);
+        return true;
+      });
+      if (present) clean += 1;
+    }
+  });
+  return clean;
+}
+
+/**
+ * C-1 attestation on the purge job, written only after the whole scrub committed and only while this
+ * run still holds the lease on a PENDING job. The first attestation is kept on a retry: it was true
+ * when written, before any content (the members list included) was deleted. No identifiers.
+ */
+async function attestScrub(db: Firestore, jobRef: DocumentReference, leaseId: string, edgesScrubbed: number, nowMillis: number): Promise<void> {
+  await db.runTransaction(async (tx) => {
+    const job = await tx.get(jobRef);
+    if (!job.exists || job.get("state") !== "PENDING" || job.get("leaseId") !== leaseId) {
+      throw Object.assign(new Error("purge lease lost"), { code: "LEASE_LOST" });
+    }
+    if (job.get("edgesScrubbedAt") instanceof Timestamp) return;
+    tx.update(jobRef, { edgesScrubbedAt: Timestamp.fromMillis(nowMillis), edgesScrubbed });
+  });
 }
 
 /** The minimal lifecycle record kept after a purge: no name, no trial dates, no owner identity. */
@@ -208,13 +268,11 @@ export async function purgeFamily(deps: PurgeDeps, jobRef: DocumentReference): P
       log("family purge refused: family is not DELETION_PENDING", { record: familyId });
       return "FAILED_REVIEW";
     }
-    // Former members' reverse edges end, so their sessions no longer list the family.
-    const members = await familyRef.collection("members").get();
-    const ended = { state: "REVOKED", endReason: "FAMILY_DELETED", revokedAt: Timestamp.fromMillis(deps.clock.nowMillis()) };
-    for (const m of members.docs) {
-      const edge = db.doc(paths.userMembership(m.id, familyId));
-      if (m.get("state") === "ACTIVE" && (await edge.get()).exists) await edge.update(ended);
-    }
+    // Former members' reverse edges end, so their sessions no longer list the family, and lose their
+    // attribution (BC-DEL-02 C-1). Must complete before the members list, their only index, is deleted.
+    const edgesScrubbed = await scrubReverseEdges(db, familyId, deps.clock.nowMillis(), deps.cleanupHooks);
+    await attestScrub(db, jobRef, leaseId, edgesScrubbed, deps.clock.nowMillis());
+    await deps.cleanupHooks?.at?.({ kind: "beforeContentDelete" });
     for (const sub of ["items", "listItems", "listMeta", "members"]) await deleteQuery(db, familyRef.collection(sub));
     await deleteQuery(db, db.collection("invites").where("familyId", "==", familyId));
     await deleteQuery(db, db.collection("confirmationTokens").where("familyId", "==", familyId));
