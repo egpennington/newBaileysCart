@@ -8,7 +8,7 @@ owner: CODI
 independent_reviewer: GAI
 level: unit
 slice: "BC-ELIG-03 (local emulators and Android; nothing deployed)"
-slice_coverage: "PARTIAL. Local evidence; FORGE FULL, GAI D4 and hosted verification pending"
+slice_coverage: "PARTIAL. Merged at develop@244bd4a; FORGE FULL complete (CI evidence); GAI D4 complete; hosted and physical-device verification deferred"
 preconditions:
   - "develop@39b37e3 + the BC-ELIG-03 candidate (uncommitted; see C:/dev/bc-elig-03-evidence/)"
 steps:
@@ -23,5 +23,5 @@ depths:
   D1: "PASS: unit 'precedence' group, 10 tests (backend/unit-elig03-attempt2.log)"
   D2: "PASS: emulator C-04, C-05, C-11, C-15, C-16 (backend/emulator-elig03-attempt3.log)"
   D3: "NOT_RUN: the precedence combinations are not reproduced through the UI"
-  D4: "PENDING: GAI independent challenge (not self-certified)"
-status: "PARTIAL: local D1/D2 PASS; FORGE FULL and GAI D4 pending; hosted verification deferred (needs ELIG_HMAC_K1 and a separately approved hosted trial-boundary procedure), not passed. FORGE FULL is a separate gate, pending; FORGE self-tests are supporting static checks, not a depth"
+  D4: "PARTIAL — VERIFIED (D1–D2), GAI per-ProofPoint disposition: GAI D4 of PR #64 at 94fa700, verdict READY FOR MERGE CONSIDERATION (gai-review/GAI_D4_REPORT_BC_ELIG_03_PR64.md in C:/dev/bc-elig-03-evidence/, SHA-256 a563b2cb…); GAI confirmed the locally claimed depths and promoted none to PASS; CODI accuracy reconciliation BC-ELIG-03-D4-RECON (register v1.40)"
+status: "PARTIAL: local D1/D2 PASS; pre-merge FULL FORGE 50369693770 (94fa700) and post-merge FULL FORGE 50378233929 (244bd4a; attempt 2, attempt 1 OSV install connectivity failure preserved) both 12/12; GAI D4 PARTIAL — VERIFIED (READY FOR MERGE CONSIDERATION); hosted verification deferred (needs ELIG_HMAC_K1 and a separately approved hosted trial-boundary procedure), not passed; physical-device verification deferred, not passed. FORGE runs are CI evidence and FORGE self-tests are supporting static checks; neither is a depth"
