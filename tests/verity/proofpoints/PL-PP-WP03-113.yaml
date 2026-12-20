@@ -8,7 +8,7 @@ owner: CODI
 independent_reviewer: GAI
 level: integration
 slice: "BC-DEL-02 (local emulators; nothing deployed)"
-slice_coverage: "PARTIAL. Local evidence; FORGE FULL, GAI D4 and hosted verification pending"
+slice_coverage: "PARTIAL. Merged at develop@83e06f8; FORGE FULL complete (CI evidence); package-level GAI D4 complete; hosted O-5/O-6 NOT_RUN"
 preconditions:
   - "develop@244bd4a + the BC-DEL-02 candidate (uncommitted; see C:/dev/bc-del-02-evidence/)"
 steps:
@@ -24,5 +24,5 @@ depths:
   D1: "NOT_RUN: the transactional pairing has no pure decision to unit-test; covered at D2"
   D2: "PASS: emulator T1 (C-2 observed at familyAttributionDone, before C-3; isolation of the other family) and 'C-2 across pages' (page size 2; 6 members); callable wire test 1 (production wiring, no hooks); full emulator run 614/614 (logs/cand-emulator-full-attempt1.log)"
   D3: "PASS: D3 journey step 3: owner deletes through the callable; the member's reverse edge loses attribution at once (journeys/run1/result.json, PASS 8/8)"
-  D4: "PENDING: GAI independent challenge (not self-certified)"
-status: "PARTIAL: local evidence; FORGE FULL and GAI D4 pending. FORGE FULL is a separate gate, pending; FORGE self-tests are supporting static checks, not a depth"
+  D4: "COMPLETE AT PACKAGE LEVEL; this ProofPoint stays PARTIAL: GAI D4 of PR #65 at 61cb90f returned the package verdict PASS WITH NONBLOCKING OBSERVATIONS (gai-review/GAI_D4_REPORT_BC_DEL_02_PR65.md, SHA-256 d868c6b0…; CipherMuse D4 disposition ACCEPTED). GAI judged the ProofPoint depth classifications accurate (challenge 8) but gave no individual ProofPoint disposition; the package verdict does not mean that every depth or obligation of this ProofPoint passed (CM-CLOSE-01, register v1.40)"
+status: "PARTIAL: local evidence; pre-merge FULL FORGE 50447494053 (61cb90f) and post-merge FULL FORGE 50532150226 (83e06f8) both 12/12 (CI evidence, not a depth); package-level GAI D4 PASS WITH NONBLOCKING OBSERVATIONS (CipherMuse accepted), no individual ProofPoint PASS; S-6 pre-open-beta scalability reassessment open. FORGE runs are CI evidence and FORGE self-tests are supporting static checks; neither is a depth"
