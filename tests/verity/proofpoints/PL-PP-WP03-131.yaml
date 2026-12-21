@@ -1,0 +1,27 @@
+# New in WP-B (Operation Won In-Jae; BC-LEGAL-02 ADR-01 decisions 01-04 with CM-DES-01 to -04; D-BETA-2 Addenda A and B; D-LEGAL-1 / R2-N02; PL implementation authorization CM-WPB-IMPLEMENT-01, 2026-12-21; register v1.42).
+id: PL-PP-WP03-131
+name: "Won In-Jae replay reconciliation (CM-DES-02): a change sent before the trial ended whose answer was lost is sent again (same opId) after read-only is confirmed; a replayed success is recorded committed, never 'Not saved'; a change never sent is not dispatched"
+feature: "FamilySyncEngine.kt flush (dispatched head only while read-only)"
+suite: PS-OFFLINE-SYNC
+risk: high
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "WP-B (Android only; local emulators; nothing deployed)"
+slice_coverage: "PARTIAL. Local evidence; FORGE FULL and GAI D4 pending; hosted and physical-phone checks NOT_RUN"
+preconditions:
+  - "develop@cb1a3e9 + the WP-B candidate (feature/wp-b-won-in-jae; see C:/dev/wp-b-evidence/)"
+steps:
+  - "D1 FamilySyncEngineTest aCommittedBeforeExpiryChangeIsReconciledAfterReadOnly, aReconciledChangeTheServerNeverAppliedIsNotSaved"
+  - "Server side: the replay-before-access-check order is existing behaviour (familySync.ts step 4), unchanged"
+  - "Negative control NC-387"
+expected:
+  - "Every check passes; each negative control is caught through its own test and mutation-specific assertion, its file restored and confirmed by SHA-256, with the full log kept"
+evidence:
+  - "C:/dev/wp-b-evidence/"
+depths:
+  D1: "PASS: FamilySyncEngineTest (android/junit-app_build_test-results_testDebugUnitTest/ (also release))"
+  D2: "NOT_RUN as a separate depth"
+  D3: "NOT_RUN: a lost response across the boundary was not staged in the journey"
+  D4: "PENDING: GAI independent challenge (not self-certified)"
+status: "PARTIAL: local evidence; FORGE FULL and GAI D4 pending. FORGE runs and self-tests are CI and supporting evidence, not a depth; Negative control NC-387 CAUGHT on attempt 1"

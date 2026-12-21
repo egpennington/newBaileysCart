@@ -89,8 +89,11 @@ enum class AccountDeletion { COMPLETED, IN_PROGRESS }
  */
 data class AccountStatus(val trialEligible: Boolean, val reason: String, val endedMembership: Boolean)
 
-/** `account.getSession` in full: the families plus the account status (null if the server sent none). */
-data class SessionInfo(val families: List<SessionFamily>, val status: AccountStatus?)
+/**
+ * `account.getSession` in full: the families plus the account status (null if the server sent none).
+ * WP-B: [serverTimeMillis] is the reply envelope's `serverTime` (null when unknown), for the owner's estimate.
+ */
+data class SessionInfo(val families: List<SessionFamily>, val status: AccountStatus?, val serverTimeMillis: Long? = null)
 
 interface AccountBackend {
     fun leaveFamily(opId: String, familyId: String, familyEpoch: Long, done: (CallResult<Unit>) -> Unit)

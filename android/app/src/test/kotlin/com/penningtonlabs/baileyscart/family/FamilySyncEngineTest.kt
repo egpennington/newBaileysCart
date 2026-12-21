@@ -14,6 +14,7 @@ import com.penningtonlabs.baileyscart.core.model.offline.OpState
 import com.penningtonlabs.baileyscart.core.model.offline.OutboxOperation
 import com.penningtonlabs.baileyscart.core.model.offline.ServerItem
 import com.penningtonlabs.baileyscart.core.model.offline.ServerSnapshot
+import com.penningtonlabs.baileyscart.core.model.offline.SyncMark
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -37,6 +38,20 @@ class FamilySyncEngineTest {
 
         override fun getSession(done: (CallResult<List<SessionFamily>>) -> Unit) {
             sessions += Pending(done)
+        }
+
+        /** WP-B: the reply envelope's serverTime for the next session answers (null = none, as before). */
+        var serverTime: Long? = null
+
+        override fun getSessionInfo(done: (CallResult<SessionInfo>) -> Unit) = getSession { r ->
+            done(
+                when (r) {
+                    is CallResult.Ok -> CallResult.Ok(SessionInfo(r.value, null, serverTime))
+                    is CallResult.Rejected -> r
+                    CallResult.Unauthenticated -> CallResult.Unauthenticated
+                    CallResult.Unreachable -> CallResult.Unreachable
+                },
+            )
         }
 
         override fun createFamily(opId: String, displayName: String?, done: (CallResult<FamilyRef>) -> Unit) = error("unused")
@@ -158,12 +173,13 @@ class FamilySyncEngineTest {
     private val screens = ArrayList<EngineScreen>()
 
     private var now = 1_000L
+    private var elapsedNow = 0L
     private val accessReports = ArrayList<AccessState>()
 
     private fun engine(epochHint: Long? = 1, access: AccessState = AccessState.UNKNOWN) = FamilySyncEngine(
         uid = uid, familyId = fid, epochHint = epochHint, stores = stores, backend = backend, hub = hub,
         serial = { it.run() }, scheduler = scheduler, clock = { now }, publish = { screens += it },
-        initialAccess = access, onAccess = { accessReports += it },
+        initialAccess = access, onAccess = { accessReports += it }, elapsed = { elapsedNow },
     ).also { it.start() }
 
     private fun name(raw: String): ItemName = (ItemName.validate(raw) as NameValidation.Valid).name
@@ -866,5 +882,173 @@ class FamilySyncEngineTest {
     @Test
     fun theNoticeWordingIsTheApprovedText() {
         assertEquals("Some older offline changes have expired. Check your shopping list and add anything you still need.", EXPIRED_MESSAGE)
+    }
+
+    // ---- WP-B, Operation Won In-Jae (PL-PP-WP03-127, -129, -130, -131) -------------------------
+
+    private val readOnlyMember = CallResult.Ok(listOf(SessionFamily(fid, "MEMBER", "READ_ONLY")))
+
+    @Test
+    fun onlyTheServerConfirmsReadOnly() {
+        val e = engine()
+        e.onVisible()
+        backend.answerSession(readOnlyMember)
+        assertTrue("getSession READ_ONLY is a confirmation", view().confirmedReadOnly)
+        assertFalse(view().editingPaused)
+        assertTrue(view().readOnly)
+    }
+
+    @Test
+    fun theOwnersEstimateOfflinePausesEditingButNeverConfirms() {
+        val e = engine(access = AccessState(readOnly = false, writableUntilMillis = 5_000L))
+        e.onVisible()
+        backend.answerSession(CallResult.Unreachable)
+        now = 5_000L
+        e.add(name("Bread"))
+        assertEquals("the edit is refused locally (R1b)", 0, stored())
+        assertTrue(view().editingPaused)
+        assertFalse("the estimate never counts as the server's confirmation (NC-382 detector)", view().confirmedReadOnly)
+    }
+
+    @Test
+    fun membersNeverEstimate() {
+        val e = engine(access = AccessState(readOnly = false, writableUntilMillis = null))
+        e.onVisible()
+        backend.answerSession(CallResult.Unreachable)
+        now = Long.MAX_VALUE / 2
+        e.add(name("Bread"))
+        assertEquals(1, stored())
+        assertFalse(view().editingPaused)
+        assertFalse(view().confirmedReadOnly)
+    }
+
+    @Test
+    fun unsentChangesNeverHideRenameOrRemoveCommittedGroceries() {
+        val milk = ItemId.random()
+        val eggs = ItemId.random()
+        val e = engine()
+        e.onVisible()
+        backend.answerSession(member)
+        hub.listener!!(ListEvent.Items(listOf(item(milk, "Milk", 1), item(eggs, "Eggs", 1)), fromCache = false))
+        e.onNetworkLost()
+        e.delete(milk)
+        e.edit(eggs, name("Free-range eggs"), null)
+        e.add(name("Bread"))
+        e.onNetworkAvailable()
+        backend.answerSession(readOnlyMember)
+        val v = view()
+        assertEquals(
+            "while read-only the list shows the family's committed groceries only (NC-385 detector)",
+            setOf("Milk" to SyncMark.SYNCED, "Eggs" to SyncMark.SYNCED),
+            v.items.map { it.name to it.sync }.toSet(),
+        )
+        assertEquals(setOf("Milk", "Free-range eggs", "Bread"), v.notApplied.toSet())
+        assertEquals("kept untouched in the outbox", listOf(OpState.PENDING, OpState.PENDING, OpState.PENDING), stores.outbox!!.operations.map { it.state })
+        assertEquals("nothing sent", 0, backend.sends.size)
+        assertTrue(v.problems.isEmpty())
+    }
+
+    @Test
+    fun aReadOnlyRefusalIsNeverRetried() {
+        val e = engine()
+        e.onVisible()
+        backend.answerSession(member)
+        e.add(name("Milk"))
+        e.add(name("Bread"))
+        val (first, pending) = backend.sends.removeAt(0)
+        pending.done(CallResult.Rejected("READ_ONLY", retryable = false))
+        assertTrue(view().confirmedReadOnly)
+        assertEquals("a read-only refusal is terminal: no retry is scheduled (NC-386 detector)", 0, scheduler.tasks.size)
+        assertEquals(OpState.REJECTED_TERMINAL, stores.outbox!!.operation(first.opId)!!.state)
+        assertEquals(setOf("Milk", "Bread"), view().notApplied.toSet())
+        assertTrue("shown as not saved, not as a problem with a raw code", view().problems.isEmpty())
+        e.onHidden()
+        e.onVisible()
+        backend.answerSession(readOnlyMember)
+        assertEquals("nothing is sent on later resumes either", 0, backend.sends.size)
+    }
+
+    /** A change sent before the trial ended whose answer was lost: it may have committed. */
+    private fun sentButUnanswered(): Pair<FamilySyncEngine, OutboxOperation> {
+        val e = engine()
+        e.onVisible()
+        backend.answerSession(member)
+        e.add(name("Milk"))
+        val (op, pending) = backend.sends.removeAt(0)
+        pending.done(CallResult.Unreachable) // RETRY_WAIT, already dispatched
+        e.add(name("Bread")) // queued offline, never sent
+        return e to op
+    }
+
+    @Test
+    fun aCommittedBeforeExpiryChangeIsReconciledAfterReadOnly() {
+        val (e, milk) = sentButUnanswered()
+        e.onNetworkAvailable()
+        backend.answerSession(readOnlyMember)
+        assertEquals("the already-sent change is sent again to learn its outcome (NC-387 detector)", 1, backend.sends.size)
+        val (again, pending) = backend.sends.removeAt(0)
+        assertEquals("the same operation, same opId", milk.opId, again.opId)
+        assertEquals("unconfirmed while the answer is outstanding", 1, view().unconfirmed)
+        pending.done(CallResult.Ok(1)) // the server replays the stored success
+        assertEquals(OpState.COMMITTED, stores.outbox!!.operation(milk.opId)!!.state)
+        assertEquals("the replayed change is committed, never 'not saved'", listOf("Bread"), view().notApplied)
+        assertEquals(0, view().unconfirmed)
+        assertEquals("the never-sent change is not sent", 0, backend.sends.size)
+    }
+
+    @Test
+    fun aReconciledChangeTheServerNeverAppliedIsNotSaved() {
+        val (e, milk) = sentButUnanswered()
+        e.onNetworkAvailable()
+        backend.answerSession(readOnlyMember)
+        backend.sends.removeAt(0).second.done(CallResult.Rejected("READ_ONLY", retryable = false))
+        assertEquals(OpState.REJECTED_TERMINAL, stores.outbox!!.operation(milk.opId)!!.state)
+        assertEquals(setOf("Milk", "Bread"), view().notApplied.toSet())
+        assertEquals(0, backend.sends.size)
+    }
+
+    @Test
+    fun aKnownOffsetCorrectsAFastDeviceClock() {
+        val hour = 3_600_000L
+        val server = 500 * hour
+        now = server + 2 * hour // the phone is two hours fast
+        backend.serverTime = server
+        val e = engine()
+        e.onVisible()
+        backend.answerSession(CallResult.Ok(listOf(SessionFamily(fid, "OWNER", "READ_WRITE", "The Parks", server + hour))))
+        assertFalse("not paused: the corrected clock is an hour before the end (NC-384 detector)", view().editingPaused)
+        e.add(name("Milk"))
+        assertEquals("the edit is sent", 1, backend.sends.size)
+        assertEquals("one session check is scheduled at the corrected end", listOf(hour + FamilySyncEngine.BOUNDARY_MARGIN_MS), scheduler.tasks.map { it.first })
+    }
+
+    @Test
+    fun theBoundaryCheckAsksTheServerOnceWhileVisible() {
+        val hour = 3_600_000L
+        val server = 500 * hour
+        now = server
+        backend.serverTime = server
+        val e = engine()
+        e.onVisible()
+        backend.answerSession(CallResult.Ok(listOf(SessionFamily(fid, "OWNER", "READ_WRITE", "The Parks", server + hour))))
+        now += hour + 1_000
+        elapsedNow += hour + 1_000
+        scheduler.runAll()
+        assertEquals("the boundary check asked the server", 1, backend.sessions.size)
+        backend.answerSession(CallResult.Ok(listOf(SessionFamily(fid, "OWNER", "READ_ONLY", "The Parks", server + hour))))
+        assertTrue(view().confirmedReadOnly)
+        assertTrue("no further boundary check once confirmed", scheduler.tasks.isEmpty())
+    }
+
+    @Test
+    fun noBoundaryCheckWhileHidden() {
+        val hour = 3_600_000L
+        backend.serverTime = now
+        val e = engine()
+        e.onVisible()
+        backend.answerSession(CallResult.Ok(listOf(SessionFamily(fid, "OWNER", "READ_WRITE", "The Parks", now + hour))))
+        assertEquals(1, scheduler.tasks.size)
+        e.onHidden()
+        assertTrue("hidden: the check is cancelled", scheduler.tasks.isEmpty())
     }
 }

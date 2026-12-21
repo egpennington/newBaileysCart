@@ -81,6 +81,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -88,6 +89,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.penningtonlabs.baileyscart.core.model.offline.ProjectedItem
 import com.penningtonlabs.baileyscart.core.model.offline.SyncMark
 import java.text.DateFormat
@@ -100,8 +102,6 @@ import java.util.Locale
  * R1b: the customer experience). Test tags are exposed as resource IDs so the two-emulator harness
  * can drive and read the real UI with `uiautomator dump` (no test dependency added).
  */
-
-private const val DAY_MS = 86_400_000L
 
 @Composable
 fun FamilyHost(vm: FamilyViewModel) {
@@ -144,6 +144,9 @@ fun FamilyHost(vm: FamilyViewModel) {
         vm.leavePrompt?.let { LeaveDialog(it, vm) }
         vm.deletePrompt?.let { DeleteAccountDialog(it, vm) }
         if (vm.join !is JoinState.Idle) JoinDialog(vm.join, vm)
+        // WP-B: the appreciative message, once, and only after the server confirmed read-only (never the device clock).
+        val view = (inFamily?.screen as? EngineScreen.Ready)?.view
+        if (WonInJaeCopy.showMessage(view, vm.trialAcknowledged)) TrialEndedDialog(vm)
     }
 }
 
@@ -210,6 +213,7 @@ private fun AuthScreen(ui: FamilyUi.SignedOut, vm: FamilyViewModel) {
     }
     if (ui.busy) Text("Working…", modifier = Modifier.testTag("busy"))
     Message(ui.message)
+    LegalLinksSection()
 }
 
 @Composable
@@ -222,6 +226,7 @@ private fun NameScreen(ui: FamilyUi.NeedsName, vm: FamilyViewModel) {
     if (ui.busy) Text("Working…", modifier = Modifier.testTag("busy"))
     Message(ui.message)
     DeleteAccountEntry(vm)
+    LegalLinksSection()
 }
 
 @Composable
@@ -249,6 +254,7 @@ private fun UnverifiedScreen(ui: FamilyUi.Unverified, vm: FamilyViewModel) {
     TextButton(onClick = vm::requestSignOut, modifier = Modifier.testTag("sign_out")) { Text("Sign out") }
     Message(ui.message)
     DeleteAccountEntry(vm)
+    LegalLinksSection()
 }
 
 // ---- no family yet: create or join --------------------------------------------------------------
@@ -287,6 +293,7 @@ private fun NoFamilyScreen(ui: FamilyUi.NoFamily, vm: FamilyViewModel) {
     if (ui.busy) Text("Working…", modifier = Modifier.testTag("busy"))
     Message(ui.message)
     DeleteAccountEntry(vm)
+    LegalLinksSection()
 }
 
 /** AC-5: type a code, or tap Paste (the clipboard is read only on that tap). Either way, a preview comes first. */
@@ -478,7 +485,8 @@ private fun BrandHeader(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
 @Composable
 private fun SyncChip(view: FamilyView) {
     val short = when {
-        view.readOnly -> "Read-only"
+        view.confirmedReadOnly -> "View only" // WP-B: calm wording; the server confirmed
+        view.editingPaused -> "Paused" // WP-B: the owner's estimate only, not a confirmation
         view.connection == Connection.ONLINE && view.pending > 0 -> "${view.pending} waiting"
         view.connection == Connection.ONLINE -> "Synced"
         view.connection == Connection.OFFLINE -> "Offline"
@@ -547,9 +555,21 @@ private fun ShoppingPage(view: FamilyView, ui: FamilyUi.InFamily, vm: FamilyView
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             TrialBanner(view, ui.isOwner)
-            if (view.pending > 0) {
-                val waiting = if (view.readOnly) "${view.pending} change(s) can't be sent while the list is read-only" else "${view.pending} change(s) waiting to sync"
-                Text(waiting, style = MaterialTheme.typography.bodySmall, color = BaileysColors.InkMuted, modifier = Modifier.testTag("pending"))
+            if (view.confirmedReadOnly) {
+                // WP-B (CM-DES-01): unsent changes are listed apart, never drawn over the family's groceries.
+                if (view.notApplied.isNotEmpty()) {
+                    Text(
+                        WonInJaeCopy.NOT_SAVED + ": " + view.notApplied.joinToString(", "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = BaileysColors.InkMuted,
+                        modifier = Modifier.testTag("not_applied"),
+                    )
+                }
+                if (view.unconfirmed > 0) {
+                    Text(WonInJaeCopy.checking(view.unconfirmed), style = MaterialTheme.typography.bodySmall, color = BaileysColors.InkMuted, modifier = Modifier.testTag("unconfirmed"))
+                }
+            } else if (view.pending > 0) {
+                Text("${view.pending} change(s) waiting to sync", style = MaterialTheme.typography.bodySmall, color = BaileysColors.InkMuted, modifier = Modifier.testTag("pending"))
             }
             view.problems.forEach { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("problem")) }
             if (view.kept.isNotEmpty()) {
@@ -856,21 +876,59 @@ private fun EditItemSheet(item: ProjectedItem, vm: FamilyViewModel, onDone: () -
     }
 }
 
-/** R1b: the owner's trial countdown, and the read-only notice for everyone (AC: preserve the 21-day trial). */
+/**
+ * R1b: the owner's trial countdown. WP-B: a calm view-only indicator once the server confirmed read-only, and a
+ * neutral "paused" note when only the owner's estimate has passed. Neither is error-coloured.
+ */
 @Composable
 private fun TrialBanner(view: FamilyView, isOwner: Boolean) {
-    if (view.readOnly) {
-        Text(
-            "Read-only: this family's trial has ended. You can see the list, but changes are turned off.",
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.testTag("read_only_banner"),
-        )
-        return
+    when {
+        view.confirmedReadOnly -> Text(WonInJaeCopy.VIEW_ONLY, color = BaileysColors.ForestDark, modifier = Modifier.testTag("read_only_banner"))
+        view.editingPaused -> Text(WonInJaeCopy.PAUSED, color = BaileysColors.InkMuted, modifier = Modifier.testTag("paused_banner"))
+        isOwner -> {
+            val days = view.trialDaysLeft ?: return
+            Text(if (days == 1L) "Trial: 1 day left" else "Trial: $days days left", modifier = Modifier.testTag("trial_banner"))
+        }
     }
-    val until = view.writableUntilMillis ?: return
-    if (!isOwner) return
-    val days = ((until - System.currentTimeMillis() + DAY_MS - 1) / DAY_MS).coerceAtLeast(0)
-    Text(if (days == 1L) "Trial: 1 day left" else "Trial: $days days left", modifier = Modifier.testTag("trial_banner"))
+}
+
+/**
+ * WP-B, Operation Won In-Jae (Addendum A): shown once per account and family on this device, after the server
+ * confirmed read-only. One action; Back also acknowledges; tapping outside does nothing. No purchase element.
+ * The text scrolls, so it stays readable at large font sizes.
+ */
+@Composable
+private fun TrialEndedDialog(vm: FamilyViewModel) {
+    AlertDialog(
+        onDismissRequest = vm::acknowledgeTrialEnded,
+        properties = DialogProperties(dismissOnClickOutside = false),
+        modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag("trial_ended"),
+        title = { Text(WonInJaeCopy.TITLE, modifier = Modifier.semantics { heading() }.testTag("trial_ended_title")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(WonInJaeCopy.BODY, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("trial_ended_body"))
+            }
+        },
+        confirmButton = {
+            Button(onClick = vm::acknowledgeTrialEnded, modifier = Modifier.testTag("trial_ended_view_list")) { Text(WonInJaeCopy.ACTION) }
+        },
+    )
+}
+
+/**
+ * WP-B R2-N02 (D-LEGAL-1): the public legal pages, in the system browser. On the signed-out screen and in the
+ * account area (wherever Delete account is offered). Links only; accepting the terms is a separate legal track.
+ */
+@Composable
+private fun LegalLinksSection() {
+    val uri = LocalUriHandler.current
+    Text(LegalLinks.HEADING, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() }.testTag("legal_heading"))
+    LegalLinks.LINKS.forEach { (label, url) ->
+        TextButton(
+            onClick = { runCatching { uri.openUri(url) } }, // no browser installed: nothing happens, nothing crashes
+            modifier = Modifier.testTag("legal:" + url.substringAfterLast('/')),
+        ) { Text(label) }
+    }
 }
 
 /** AC-2: names and roles only; never emails or account IDs. R2: the owner can remove a member. */
@@ -959,6 +1017,7 @@ private fun SettingsPage(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
         TextButton(onClick = vm::requestLeave, modifier = Modifier.testTag("leave_family")) { Text("Leave ${ui.familyName ?: "this family"}") }
     }
     DeleteAccountEntry(vm)
+    LegalLinksSection()
 }
 
 @Composable

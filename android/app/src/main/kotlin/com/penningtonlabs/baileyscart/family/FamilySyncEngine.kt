@@ -18,6 +18,7 @@ import com.penningtonlabs.baileyscart.core.model.offline.ProjectedItem
 import com.penningtonlabs.baileyscart.core.model.offline.ProjectionResult
 import com.penningtonlabs.baileyscart.core.model.offline.ServerErrorCode
 import com.penningtonlabs.baileyscart.core.model.offline.ServerSnapshot
+import com.penningtonlabs.baileyscart.core.model.offline.SyncMark
 import com.penningtonlabs.baileyscart.core.model.offline.Transition
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
@@ -51,7 +52,10 @@ data class FamilyView(
     val problems: List<String>,
     /** Set when the saved list could not be projected (fail closed: nothing is shown). */
     val unreadable: String? = null,
-    /** R1b: the family is read-only (trial ended or entitlement expired). No edit is accepted or sent. */
+    /**
+     * R1b: no new edit is accepted or sent: [confirmedReadOnly] or [editingPaused]. WP-B: the entry panel is
+     * hidden while this is true.
+     */
     val readOnly: Boolean = false,
     /** R1b: the trial end, known to the owner only; null otherwise. */
     val writableUntilMillis: Long? = null,
@@ -65,6 +69,19 @@ data class FamilyView(
      * once with [EXPIRED_MESSAGE]; cleared by the next change on this phone. No history is kept.
      */
     val expired: Boolean = false,
+    /** WP-B: the server confirmed read-only (getSession READ_ONLY or a READ_ONLY refusal). Only this shows the message. */
+    val confirmedReadOnly: Boolean = false,
+    /** WP-B: the owner's phone passed its estimated trial end without a server answer. Never "trial ended". */
+    val editingPaused: Boolean = false,
+    /**
+     * WP-B (CM-DES-01): changes the server never applied while the list is confirmed read-only, as item labels.
+     * They stay in the outbox untouched (Packraft ages them out) and are never drawn over the list.
+     */
+    val notApplied: List<String> = emptyList(),
+    /** WP-B (CM-DES-02): changes sent before read-only whose outcome is not known yet; still reconciled. */
+    val unconfirmed: Int = 0,
+    /** WP-B: the owner's whole days left, on the skew-corrected clock; null for members or with no trial end. */
+    val trialDaysLeft: Long? = null,
 )
 
 /** BC-UX-01 (PL-approved wording): a Clear purchased kept an item someone put back on the list. */
@@ -124,6 +141,8 @@ class FamilySyncEngine(
     initialAccess: AccessState = AccessState.UNKNOWN,
     /** R1b: called on [serial] whenever the server confirms a different access state. */
     private val onAccess: (AccessState) -> Unit = {},
+    /** WP-B (CM-DES-03): a monotonic clock (elapsed realtime), to detect device-clock changes and staleness. */
+    private val elapsed: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     private val closed = AtomicBoolean(false)
 
@@ -151,6 +170,10 @@ class FamilySyncEngine(
     private var kept: List<String> = emptyList()
     private var expiredNotice = false
     private var access: AccessState = initialAccess
+
+    /** WP-B: the server-time offset from the last getSession reply; memory only, so a restart starts without one. */
+    private var offset: ClockOffset? = null
+    private var cancelBoundary: (() -> Unit)? = null
 
     val isClosed: Boolean get() = closed.get()
 
@@ -181,6 +204,7 @@ class FamilySyncEngine(
         verified = false
         detach()
         stopRetry()
+        stopBoundaryCheck()
         hub.setNetworkEnabled(false)
         trace("op=NETWORK enabled=false")
         if (!revoked && session != null) {
@@ -506,12 +530,16 @@ class FamilySyncEngine(
         }
         verifying = true
         trace("op=SESSION_CHECK phase=begin reason=$reason")
-        backend.getSession { result ->
+        val sentDevice = clock()
+        val sentElapsed = elapsed()
+        backend.getSessionInfo { result ->
             guarded {
                 verifying = false
                 when (result) {
                     is CallResult.Ok -> {
-                        val family = result.value.firstOrNull { it.familyId == familyId }
+                        // WP-B (CM-DES-03): a fresh offset, or none when this reply can't give a trustworthy one.
+                        offset = ServerClock.measure(result.value.serverTimeMillis, sentDevice, sentElapsed, clock(), elapsed())
+                        val family = result.value.families.firstOrNull { it.familyId == familyId }
                         if (family == null || family.accessMode == "NONE") {
                             // R2: listed with NONE = the family was closed; not listed = no longer a member.
                             val why = if (family == null) RevokeReason.NO_LONGER_MEMBER else RevokeReason.FAMILY_CLOSED
@@ -522,6 +550,7 @@ class FamilySyncEngine(
                         trace("op=SESSION_CHECK phase=end result=MEMBER")
                         adoptAccess(AccessState(family.accessMode == "READ_ONLY", family.trialEndsAtMillis))
                         verified = true
+                        scheduleBoundaryCheck()
                         retryDelay = INITIAL_BACKOFF_MS
                         if (reason == SessionReason.DENIED || deniedSinceResume) {
                             // Still a member, yet the read was refused: show it; retried on the next resume.
@@ -616,10 +645,12 @@ class FamilySyncEngine(
 
     private fun flush() {
         if (!visible || !verified || inFlight || revoked) return
-        // R1b: nothing is sent while read-only; the server would refuse it anyway.
-        if (!access.writableAt(clock())) return
         expireAged()
         val ob = outbox ?: return
+        // R1b: no new change is sent while read-only (confirmed or estimated). WP-B (CM-DES-02): a change already
+        // sent before, whose outcome is unknown, is still sent again: the server replays a committed result before
+        // it checks access, and refuses (READ_ONLY, terminal) one it never applied. Nothing else is dispatched.
+        if (!writableNow() && ob.operations.firstOrNull { it.state.isDispatchable }?.dispatched != true) return
         when (val d = ob.dispatchNext()) {
             is Dispatch.Idle -> persist(ob, d.outbox)
             is Dispatch.Send -> {
@@ -744,13 +775,88 @@ class FamilySyncEngine(
         val names = snap.items.associate { it.itemId to it.name }
         // A kept item (ITEM_NOT_PURCHASED) is the intended outcome, not a problem: it is shown once via [kept].
         // BC-RET-01: expired changes (and the changes that depended on them) are covered by the one notice.
-        val problems = ob.attention.filter { it.rejection?.code != ITEM_NOT_PURCHASED && !expiredChain(ob, it) }
+        // WP-B: while confirmed read-only, read-only refusals are listed as "not saved" instead (withAccess).
+        val problems = ob.attention.filter { it.rejection?.code != ITEM_NOT_PURCHASED && !expiredChain(ob, it) && !(access.readOnly && readOnlyChain(ob, it)) }
             .map { problemText(it, label(it, names)) } + listOfNotNull(problem)
         val view = when (val p = ListProjector.project(snap, renderable(ob))) {
             is ProjectionResult.Projected -> FamilyView(familyId, p.projection.items, connection, lastSynced, pendingCount(ob), problems)
             is ProjectionResult.Refused -> FamilyView(familyId, emptyList(), connection, lastSynced, pendingCount(ob), problems, p.reason.name)
-        }.copy(readOnly = !access.writableAt(clock()), writableUntilMillis = access.writableUntilMillis, kept = kept, expired = expiredNotice)
-        emit(EngineScreen.Ready(view))
+        }
+        emit(EngineScreen.Ready(withAccess(view, ob, names)))
+    }
+
+    /**
+     * WP-B: the access part of the view. While the server has confirmed read-only (CM-DES-01), the list shows
+     * the server's items only: an unsent change never hides, renames or removes a committed grocery. The
+     * unsent changes are listed apart and kept in the outbox untouched.
+     */
+    private fun withAccess(view: FamilyView, ob: FamilyOutbox, names: Map<ItemId, String>): FamilyView {
+        val confirmed = access.readOnly
+        val paused = !confirmed && estimatedEnded()
+        val until = access.writableUntilMillis
+        val days = until?.let { ServerClock.daysLeft(it, offset, clock(), elapsed()) }
+        val base = view.copy(
+            readOnly = confirmed || paused,
+            writableUntilMillis = until,
+            kept = kept,
+            expired = expiredNotice,
+            confirmedReadOnly = confirmed,
+            editingPaused = paused,
+            trialDaysLeft = days,
+        )
+        if (!confirmed || view.unreadable != null) return base
+        val snap = (snapshot ?: ServerSnapshot(ob.key, ob.currentEpoch, emptyList())).copy(epoch = ob.currentEpoch)
+        // Committed operations are server truth (see renderable), so the server's items alone are the list.
+        val items = (ListProjector.project(snap, FamilyOutbox.empty(ob.key, ob.currentEpoch)) as? ProjectionResult.Projected)?.projection?.items
+            ?: snap.items.map { ProjectedItem(it.itemId, it.name, it.category, SyncMark.SYNCED, it.checked) }
+        val notApplied = ob.operations.filter { (it.state.isActive && !it.dispatched) || readOnlyChain(ob, it) }.map { label(it, names) }
+        val unconfirmed = ob.operations.count { it.state.isActive && it.dispatched }
+        return base.copy(items = items, notApplied = notApplied, unconfirmed = unconfirmed)
+    }
+
+    /** WP-B: a change the server refused as read-only, or one blocked (transitively) behind such a refusal. */
+    private fun readOnlyChain(ob: FamilyOutbox, op: OutboxOperation): Boolean {
+        var cur: OutboxOperation? = op
+        val seen = HashSet<OpId>()
+        while (cur != null && seen.add(cur.opId)) {
+            if (cur.rejection?.code == READ_ONLY) return true
+            if (cur.state != OpState.BLOCKED_DEPENDENCY) return false
+            cur = cur.dependsOn?.let { ob.operation(it) }
+        }
+        return false
+    }
+
+    /** WP-B: new edits are allowed only when the server hasn't confirmed read-only and the owner's estimate hasn't passed. */
+    private fun writableNow(): Boolean = !access.readOnly && !estimatedEnded()
+
+    private fun estimatedEnded(): Boolean = ServerClock.estimatedEnded(access.writableUntilMillis, offset, clock(), elapsed())
+
+    /**
+     * WP-B (ADR-01 decision 04): while visible, one extra session check when the owner's corrected estimate reaches
+     * the trial end, so the owner learns of it without waiting for a resume or an edit. Needs a usable offset.
+     */
+    private fun scheduleBoundaryCheck() {
+        stopBoundaryCheck()
+        val until = access.writableUntilMillis ?: return
+        if (!visible || revoked || access.readOnly) return
+        val low = ServerClock.serverNowLowerBound(offset, clock(), elapsed()) ?: return
+        val delay = (until - low).coerceAtLeast(0) + BOUNDARY_MARGIN_MS
+        trace("op=BOUNDARY_CHECK_SCHEDULED")
+        cancelBoundary = scheduler.schedule(delay) {
+            submit {
+                cancelBoundary = null
+                if (!visible || revoked || access.readOnly) return@submit
+                trace("op=BOUNDARY_CHECK")
+                verified = false
+                render()
+                checkSession(SessionReason.RECONNECT)
+            }
+        }
+    }
+
+    private fun stopBoundaryCheck() {
+        cancelBoundary?.invoke()
+        cancelBoundary = null
     }
 
     /**
@@ -789,7 +895,7 @@ class FamilySyncEngine(
      * trial end has passed, also offline) is refused before anything is written or queued.
      */
     private fun refusedReadOnly(): Boolean {
-        if (access.writableAt(clock())) return false
+        if (writableNow()) return false
         trace("op=EDIT_REFUSED reason=READ_ONLY")
         render()
         return true
@@ -805,6 +911,7 @@ class FamilySyncEngine(
     /** BC-UX-01: a check-off or edit of an item someone else already removed reads as what happened. */
     private fun problemText(op: OutboxOperation, label: String): String = when (op.rejection?.code) {
         "ITEM_DELETED", "ITEM_NOT_FOUND" -> "$label: already removed by someone in your family."
+        READ_ONLY -> WonInJaeCopy.refused(label)
         else -> "$label: ${op.rejection?.code ?: op.state.name}"
     }
 
@@ -819,6 +926,9 @@ class FamilySyncEngine(
 
     companion object {
         const val INITIAL_BACKOFF_MS = 1_000L
+
+        /** WP-B: the boundary check runs this long after the estimated trial end, so the server is past it. */
+        const val BOUNDARY_MARGIN_MS = 1_000L
         const val MAX_BACKOFF_MS = 30_000L
 
         /** Server answers that may mean access ended. Confirmed with account.getSession before any purge. */
