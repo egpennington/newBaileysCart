@@ -36,7 +36,10 @@ class CallableBackend(context: Context, private val callbacks: Executor) : Famil
         call("accountGetSession", mapOf("apiVersion" to API_VERSION), done) { data -> parseSession(data).families }
 
     override fun getSessionInfo(done: (CallResult<SessionInfo>) -> Unit) =
-        call("accountGetSession", mapOf("apiVersion" to API_VERSION), done) { data -> parseSession(data) }
+        callTimed("accountGetSession", mapOf("apiVersion" to API_VERSION), done) { data, serverTime ->
+            // WP-B: the envelope's serverTime, for the owner's skew-corrected trial estimate.
+            parseSession(data).copy(serverTimeMillis = serverTime?.let(::instantMillis))
+        }
 
     override fun confirmEmail(opId: String, done: (CallResult<Int>) -> Unit) =
         call("accountConfirmEmail", mapOf("apiVersion" to API_VERSION, "opId" to opId), done) { data ->
@@ -161,6 +164,14 @@ class CallableBackend(context: Context, private val callbacks: Executor) : Famil
         body: Map<String, Any>,
         done: (CallResult<T>) -> Unit,
         parse: (Map<*, *>) -> T,
+    ) = callTimed(name, body, done) { data, _ -> parse(data) }
+
+    /** WP-B: [call], with the success envelope's `serverTime` (null when absent) given to [parse]. */
+    private fun <T> callTimed(
+        name: String,
+        body: Map<String, Any>,
+        done: (CallResult<T>) -> Unit,
+        parse: (Map<*, *>, String?) -> T,
     ) {
         val user = auth.currentUser
         if (user == null) {
@@ -191,7 +202,7 @@ class CallableBackend(context: Context, private val callbacks: Executor) : Famil
         callbacks.execute { done(result) }
     }
 
-    private fun <T> post(name: String, token: String, appCheck: String?, body: Map<String, Any>, parse: (Map<*, *>) -> T): CallResult<T> {
+    private fun <T> post(name: String, token: String, appCheck: String?, body: Map<String, Any>, parse: (Map<*, *>, String?) -> T): CallResult<T> {
         val conn = try {
             env.callableUrl(name).openConnection() as HttpURLConnection
         } catch (_: IOException) {
@@ -209,7 +220,7 @@ class CallableBackend(context: Context, private val callbacks: Executor) : Famil
             val status = conn.responseCode
             val stream = if (status in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.use { it.readBytes().toString(Charsets.UTF_8) }
-            resultOf(status, text?.let(::parseJson), parse)
+            resultOfTimed(status, text?.let(::parseJson), parse)
         } catch (_: IOException) {
             CallResult.Unreachable
         } finally {
@@ -250,13 +261,17 @@ class CallableBackend(context: Context, private val callbacks: Executor) : Famil
          * Map one callable HTTP reply. Only an API v0.4 rejection envelope (HttpsError details) is a
          * server decision; everything else is Unreachable or Unauthenticated, never a revocation.
          */
-        internal fun <T> resultOf(status: Int, json: Map<*, *>?, parse: (Map<*, *>) -> T): CallResult<T> {
+        internal fun <T> resultOf(status: Int, json: Map<*, *>?, parse: (Map<*, *>) -> T): CallResult<T> =
+            resultOfTimed(status, json) { payload, _ -> parse(payload) }
+
+        /** WP-B: [resultOf], also giving [parse] the success envelope's `serverTime` (null when absent). */
+        internal fun <T> resultOfTimed(status: Int, json: Map<*, *>?, parse: (Map<*, *>, String?) -> T): CallResult<T> {
             if (json == null) return CallResult.Unreachable
             if (status in 200..299) {
                 val envelope = json["result"] as? Map<*, *> ?: return CallResult.Unreachable
                 val payload = envelope["data"] as? Map<*, *> ?: return CallResult.Unreachable
                 return try {
-                    CallResult.Ok(parse(payload))
+                    CallResult.Ok(parse(payload, envelope["serverTime"] as? String))
                 } catch (_: Exception) {
                     CallResult.Rejected("CLIENT_PARSE_FAILED", retryable = false)
                 }

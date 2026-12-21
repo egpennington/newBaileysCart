@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -142,6 +143,13 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
     var join: JoinState by mutableStateOf(JoinState.Idle)
         private set
 
+    /**
+     * WP-B (Addendum B): this account acknowledged the trial-ended message for the open family on this device.
+     * The message shows only while the server has confirmed read-only and this is false.
+     */
+    var trialAcknowledged: Boolean by mutableStateOf(false)
+        private set
+
     /** The environment banner (empty in customer builds). */
     val banner: String = FamilyFirebase.environment.banner
 
@@ -153,6 +161,9 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
     private val auth = FirebaseAuth.getInstance(FamilyFirebase.app(application))
     private val backend = CallableBackend(application, mainExecutor)
     private val prefs = application.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** WP-B: the device-local acknowledgement, in the same app-private preferences (hashed keys). */
+    private val acks = Acknowledgements(SharedPrefsPort(prefs))
     private val stores: FamilyStoreFactory = VerifiedStoreGate(EncryptedFamilyStore(application)) { uid ->
         auth.currentUser?.let { it.uid == uid && it.isEmailVerified } == true
     }
@@ -463,6 +474,7 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
                             putStringSet(familiesKey(uid), prefs.getStringSet(familiesKey(uid), emptySet()).orEmpty() - fid)
                         }
                     }
+                    acks.forgetFamily(uid, fid) // WP-B (CM-DES-04): leaving ends this family's acknowledgement
                     ui = FamilyUi.Revoked(prompt.unsent ?: 0, result.outcome, RevokeReason.LEFT, prompt.familyName)
                 }
                 is FamilyExit.LeaveResult.Refused -> leavePrompt = prompt.copy(busy = false, message = "Couldn't leave: ${result.code}")
@@ -543,6 +555,7 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
                             pendingLink = null
                             val failed = result.purges.any { it == PurgeOutcome.FAILED }
                             forgetAccount(uid, failed)
+                            acks.forgetAccount(uid) // WP-B (CM-DES-04): only deletion, never sign-out, removes these
                             auth.signOut()
                             ui = FamilyUi.SignedOut(
                                 message = buildString {
@@ -800,6 +813,7 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
             putStringSet(familiesKey(uid), prefs.getStringSet(familiesKey(uid), emptySet()).orEmpty() + fid)
         }
         val name = families.firstOrNull { it.familyId == fid }?.displayName
+        trialAcknowledged = acks.acknowledged(uid, fid)
         ui = FamilyUi.InFamily(EngineScreen.Opening, owner, familyName = name, families = families)
         val e = FamilySyncEngine(
             uid = uid,
@@ -815,6 +829,7 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
             trace = FamilySyncRuntime::trace,
             initialAccess = loadAccess(uid, fid),
             onAccess = { state -> saveAccess(uid, fid, state) },
+            elapsed = SystemClock::elapsedRealtime,
         )
         engine = e
         e.start()
@@ -824,10 +839,17 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
     private fun onEngineScreen(uid: String, screen: EngineScreen) {
         if (engine == null) return
         if (screen is EngineScreen.Revoked) {
+            val fid = familyId
             prefs.edit {
                 remove(lastFamilyKey(uid))
                 remove(ownerKey(uid))
+                // WP-B (CM-DES-04): revocation also ends this family's saved access state, as leaving does.
+                if (fid != null) {
+                    remove(accessKey(uid, fid) + ":ro")
+                    remove(accessKey(uid, fid) + ":until")
+                }
             }
+            if (fid != null) acks.forgetFamily(uid, fid)
             val name = (ui as? FamilyUi.InFamily)?.familyName
             closeEngine()
             ui = FamilyUi.Revoked(screen.unsent, screen.outcome, screen.reason, name)
@@ -838,6 +860,18 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun acknowledgeRevoked() = resume()
+
+    /**
+     * WP-B: "View My Shopping List", or Back, on the trial-ended message. Stored only on this device, for this
+     * account and family; nothing is sent. Opens the shopping list.
+     */
+    fun acknowledgeTrialEnded() {
+        val uid = auth.currentUser?.uid ?: return
+        val fid = familyId ?: return
+        acks.acknowledge(uid, fid)
+        trialAcknowledged = true
+        showPage(FamilyPage.LIST)
+    }
 
     // ---- list ----------------------------------------------------------------------------------
 
@@ -936,5 +970,29 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
 
         /** R1b: per (account, family); neither raw identifier appears in the key. */
         fun accessKey(uid: String, fid: String) = "access:" + EncryptedFamilyStore.accountPrefsKey("$uid|$fid")
+    }
+}
+
+/** WP-B: [PrefsPort] over the app's SharedPreferences (one apply per edit). */
+private class SharedPrefsPort(private val prefs: android.content.SharedPreferences) : PrefsPort {
+    override fun getBoolean(key: String): Boolean = prefs.getBoolean(key, false)
+
+    override fun getStringSet(key: String): Set<String> = prefs.getStringSet(key, emptySet()).orEmpty().toSet()
+
+    override fun edit(block: PrefsEditor.() -> Unit) = prefs.edit {
+        val editor = this
+        object : PrefsEditor {
+            override fun putBoolean(key: String, value: Boolean) {
+                editor.putBoolean(key, value)
+            }
+
+            override fun putStringSet(key: String, value: Set<String>) {
+                editor.putStringSet(key, value)
+            }
+
+            override fun remove(key: String) {
+                editor.remove(key)
+            }
+        }.block()
     }
 }

@@ -1,0 +1,27 @@
+# New in WP-B (Operation Won In-Jae; BC-LEGAL-02 ADR-01 decisions 01-04 with CM-DES-01 to -04; D-BETA-2 Addenda A and B; D-LEGAL-1 / R2-N02; PL implementation authorization CM-WPB-IMPLEMENT-01, 2026-12-21; register v1.42).
+id: PL-PP-WP03-127
+name: "Won In-Jae: the appreciative message appears only after the server confirmed read-only (getSession READ_ONLY or a READ_ONLY refusal), never from the device clock or the owner's estimate; owner and member"
+feature: "WonInJae.kt WonInJaeCopy.showMessage; FamilySyncEngine.kt withAccess (confirmedReadOnly, editingPaused)"
+suite: PS-OFFLINE-SYNC
+risk: high
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "WP-B (Android only; local emulators; nothing deployed)"
+slice_coverage: "PARTIAL. Local evidence; FORGE FULL and GAI D4 pending; hosted and physical-phone checks NOT_RUN"
+preconditions:
+  - "develop@cb1a3e9 + the WP-B candidate (feature/wp-b-won-in-jae; see C:/dev/wp-b-evidence/)"
+steps:
+  - "D1 WonInJaeTest.theMessageNeedsServerConfirmationAndNoAcknowledgement; FamilySyncEngineTest onlyTheServerConfirmsReadOnly, theOwnersEstimateOfflinePausesEditingButNeverConfirms, membersNeverEstimate"
+  - "D3 two-emulator journey steps 3, 4a (owner), 5a (member)"
+  - "Negative control NC-382"
+expected:
+  - "Every check passes; each negative control is caught through its own test and mutation-specific assertion, its file restored and confirmed by SHA-256, with the full log kept"
+evidence:
+  - "C:/dev/wp-b-evidence/"
+depths:
+  D1: "PASS: WonInJaeTest and FamilySyncEngineTest (android/junit-app_build_test-results_testDebugUnitTest/ (also release))"
+  D2: "NOT_RUN as a separate depth: the engine's real-backend behaviour is exercised end to end at D3"
+  D3: "PASS: journey checks 3, 4a, 5a (journeys/run2/result.json; run1 kept: warm-up timeout before any check, harness environment)"
+  D4: "PENDING: GAI independent challenge (not self-certified)"
+status: "PARTIAL: local evidence; FORGE FULL and GAI D4 pending. FORGE runs and self-tests are CI and supporting evidence, not a depth; Negative control NC-382 CAUGHT on attempt 1"

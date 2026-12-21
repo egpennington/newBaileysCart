@@ -36,3 +36,6 @@ proofpoints_in_bc_ux_01:
   - PL-PP-WP03-86 (partial)
   - PL-PP-WP03-87 (partial)
   - PL-PP-WP03-88 (partial)
+scope_note_wp_b: "WP-B Operation Won In-Jae (PL CM-WPB-IMPLEMENT-01, 2026-12-21; register v1.42): the appreciative trial-ended message after server confirmation, the device-local acknowledgement, the skew-corrected owner estimate, unapplied changes kept and shown apart, replay reconciliation, and the in-app legal links. Android only; local evidence; FORGE FULL and GAI D4 pending; hosted and physical-phone checks NOT_RUN."
+proofpoints_in_wp_b:
+  - PL-PP-WP03-133 (partial)

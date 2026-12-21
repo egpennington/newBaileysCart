@@ -8,9 +8,9 @@ owner: CODI
 independent_reviewer: GAI
 level: integration
 slice: "WP-D (local emulators and the PL Windows machine; nothing deployed)"
-slice_coverage: "PARTIAL. Local evidence; FORGE FULL, GAI D4 and hosted obligations O-1 to O-7 pending"
+slice_coverage: "PARTIAL. Local evidence; FULL FORGE 12/12 before and after merge (CI); package-level GAI D4 PASS; hosted obligations O-1 to O-7 pending"
 preconditions:
-  - "develop@5cb4085 + the WP-D candidate (uncommitted; see C:/dev/wp-d-evidence/)"
+  - "develop@5cb4085 + the WP-D candidate, committed e6f4815 (PR #67), merged as cb1a3e9 (see C:/dev/wp-d-evidence/)"
 steps:
   - "D1 unit wpdVerify.test.ts correlation validation (NC-D8), effective scope; wpdOps.test.ts store append-only"
   - "D2 emulator wpdScenarios.test.ts A-09(b)/A-40 (residue, then C-6 apply), A-14, A-37; wpdAccountStatus.test.ts A-55"
@@ -25,5 +25,5 @@ depths:
   D1: "PASS: wpdVerify.test.ts and wpdOps.test.ts (logs/unit-full-final.log)"
   D2: "PASS: emulator A-09(b)/A-40, A-14, A-37, A-55 (logs/emulator-full-attempt2.log). The emulator ignores index declarations: FAILED_PRECONDITION is proven with a fake port (A-38)"
   D3: "PASS: D3 journey step 5 (journeys/run2/result.json; run1 15/16 kept: a journey-script expectation error, corrected)"
-  D4: "PENDING: GAI independent challenge (not self-certified)"
-status: "PARTIAL: local evidence; FORGE FULL and GAI D4 pending; hosted obligations O-1 to O-7 NOT_RUN. FORGE runs and self-tests are CI and supporting evidence, not a depth; hosted collection-group index readiness (O-5) and remediation (O-6) NOT_RUN"
+  D4: "Package-level GAI D4 PASS for PR #67 (PL-reported 2026-12-21; GAI clarifications outstanding); no individual ProofPoint PASS"
+status: "PARTIAL: local evidence; pre-merge FULL FORGE 50706294458 (e6f4815) and post-merge FULL FORGE 50882788392 (cb1a3e9) both 12/12 (CI evidence, not a depth); package-level GAI D4 PASS for PR #67 (PL-reported, CM-WPB-GATE-02; original report and GAI's clarifications not yet archived), no individual ProofPoint PASS; merged before the D4 dispatch (sequencing deviation retained); hosted obligations O-1 to O-7 NOT_RUN. FORGE runs and self-tests are CI and supporting evidence, not a depth; hosted collection-group index readiness (O-5) and remediation (O-6) NOT_RUN"
