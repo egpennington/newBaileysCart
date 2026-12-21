@@ -18,8 +18,17 @@
  * with ACCOUNT_DELETION_BLOCKED and changes nothing (not reachable in the closed test: no billing).
  *
  * A verified email is not required: an account that never verified can still be deleted.
+ *
+ * WP-D (R5 §5.3-5.5, D-R2-1/D-R4-1/D-R4-2): an optional, operator-only `operatorBinding` makes the
+ * revocation transaction compare the inspected scope's instance identity (membership edges with their
+ * createTime/updateTime, the owned family's lifecycle revision and epoch, and the owner's other ACTIVE
+ * members) against its own reads, after every read and before any decision or write, on every
+ * attempt. Any difference throws ScopeChangedError (not a DomainError; non-retryable), so nothing is
+ * written. It also reports which path the call took (pre-read exit, in-transaction exit and attempt,
+ * or committed). Only operatorDeleteAccountBound sets it; the callable wiring never does, so the
+ * public account.delete behaviour is unchanged.
  */
-import type { Firestore, Transaction } from "firebase-admin/firestore";
+import type { Firestore, QueryDocumentSnapshot, Transaction } from "firebase-admin/firestore";
 import { Timestamp } from "firebase-admin/firestore";
 import { checkLiabilitySafely } from "../billing/provider.js";
 import type { BillingProvider } from "../billing/provider.js";
@@ -30,6 +39,8 @@ import { parseAccountDeleteRequest } from "../contract/validate.js";
 import type { Clock } from "../domain/clock.js";
 import { toRfc3339 } from "../domain/clock.js";
 import { isRecentAuth } from "../domain/confirmation.js";
+import { activeMembersIdentity, scopeDifference, timeRef } from "../domain/scopeIdentity.js";
+import type { ExpectedScope, ScopeDifference } from "../domain/scopeIdentity.js";
 import { combineLiability, decideCloseOutcome, decideRelease } from "../domain/lifecycle.js";
 import type { ClosureCase, ProviderLiability } from "../domain/lifecycle.js";
 import type { AccountAuthPort, CleanupHooks, DeletionStep } from "../persistence/accountDeletion.js";
@@ -59,6 +70,30 @@ export interface AccountDeleteDeps {
   readonly afterLiabilityCheck?: () => Promise<void>;
   /** Test hook (BC-DEL-02): observation and failure points inside the attribution cleanup. */
   readonly cleanupHooks?: CleanupHooks;
+  /** WP-D, operator-only (never set by the callable wiring): authoritative in-transaction scope binding. */
+  readonly operatorBinding?: OperatorBinding;
+  /** WP-D test hook: runs at the start of each revocation-transaction attempt (P-B2 injection). */
+  readonly revocationAttemptHook?: (attempt: number) => Promise<void>;
+}
+
+/** Which path an operator-bound call took (R5 §5.4). Reported once, never from inside an attempt. */
+export interface RevocationOutcome {
+  readonly path: "PRE_READ" | "IN_TRANSACTION" | "COMMITTED";
+  /** 0 for PRE_READ; otherwise the revocation-transaction attempt that ended the call. */
+  readonly attempt: number;
+}
+
+export interface OperatorBinding {
+  readonly expectedScope: ExpectedScope;
+  readonly onOutcome: (o: RevocationOutcome) => void;
+}
+
+/** The inspected scope no longer matches (R5 §5.3). Thrown inside the transaction before any write. */
+export class ScopeChangedError extends Error {
+  readonly code = "SCOPE_CHANGED";
+  constructor(readonly difference: ScopeDifference) {
+    super("SCOPE_CHANGED");
+  }
 }
 
 const CLOSABLE = new Set(["ACTIVE", "UNENTITLED_AWAITING_PAYMENT"]);
@@ -119,7 +154,10 @@ export function accountDeleteHandler(deps: AccountDeleteDeps) {
       },
       { readOnly: true },
     );
-    if (pre.existing) return answer();
+    if (pre.existing) {
+      deps.operatorBinding?.onOutcome({ path: "PRE_READ", attempt: 0 });
+      return answer();
+    }
 
     let providerLiability: ProviderLiability | null = null;
     let billingSeen: LocalBilling | null = null;
@@ -133,11 +171,19 @@ export function accountDeleteHandler(deps: AccountDeleteDeps) {
     }
     await deps.afterLiabilityCheck?.();
 
+    let attempt = 0;
+    let exitedEarly = false;
     await db.runTransaction(
       async (tx: Transaction) => {
+        attempt += 1;
+        exitedEarly = false;
+        await deps.revocationAttemptHook?.(attempt);
         // ---- every read first ----
         const [record, user] = await tx.getAll(recordRef, db.doc(paths.user(actor.uid)));
-        if (record?.exists) return;
+        if (record?.exists) {
+          exitedEarly = true; // a deletion record already exists: this attempt commits nothing
+          return;
+        }
         const edges = (await tx.get(db.collection(paths.userMemberships(actor.uid)))).docs;
         const ownedFamilyId = user?.get("ownedFamilyId");
         const owned = typeof ownedFamilyId === "string" && ownedFamilyId !== "" ? ownedFamilyId : null;
@@ -156,6 +202,14 @@ export function accountDeleteHandler(deps: AccountDeleteDeps) {
         const nowMillis = deps.clock.nowMillis();
         const now = Timestamp.fromMillis(nowMillis);
         const userData = { ...(user?.exists ? user.data() : {}), accountDeletionRequestedAt: now };
+
+        // ---- WP-D operator binding: after every read, before any decision or write (R5 §5.3) ----
+        if (deps.operatorBinding !== undefined) {
+          const others =
+            owned !== null ? (await tx.get(db.collection(paths.familyMembers(owned)).where("state", "==", "ACTIVE"))).docs : [];
+          const difference = scopeDifference(deps.operatorBinding.expectedScope, observedScope(edges, owned, ownedFacts?.family ?? null, others, actor.uid));
+          if (difference !== null) throw new ScopeChangedError(difference);
+        }
 
         // ---- decide the owned family (no write yet; a refusal changes nothing) ----
         let release: (() => void) | null = null;
@@ -208,6 +262,31 @@ export function accountDeleteHandler(deps: AccountDeleteDeps) {
       },
       { maxAttempts: MAX_TRANSACTION_ATTEMPTS },
     );
+    deps.operatorBinding?.onOutcome({ path: exitedEarly ? "IN_TRANSACTION" : "COMMITTED", attempt });
     return answer();
+  };
+}
+
+/** The scope as the revocation transaction sees it, in the shape the correlation file captured. */
+function observedScope(
+  edges: readonly QueryDocumentSnapshot[],
+  owned: string | null,
+  family: FamilyLifecycle | null,
+  others: readonly QueryDocumentSnapshot[],
+  subjectUid: string,
+): ExpectedScope {
+  const members = owned !== null ? activeMembersIdentity(others.map((m) => ({ id: m.id, updateTime: timeRef(m.updateTime) })), subjectUid) : null;
+  return {
+    families: edges.map((e) => ({
+      familyId: e.id,
+      edgeRole: String(e.get("role")),
+      edgeState: String(e.get("state")),
+      edgeCreateTime: timeRef(e.createTime),
+      edgeUpdateTime: timeRef(e.updateTime),
+    })),
+    ownedFamilyId: owned,
+    owned: family !== null ? { lifecycleState: family.lifecycleState, lifecycleRevision: family.lifecycleRevision, familyEpoch: family.familyEpoch } : null,
+    otherActiveMembers: members?.count ?? 0,
+    otherActiveMembersDigest: members?.digest ?? null,
   };
 }

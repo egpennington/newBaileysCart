@@ -20,27 +20,25 @@
  * account.setProfile, invites.preview) refuse it with UNAUTHENTICATED. ID tokens already issued stay
  * valid for up to 1 hour after refresh-token revocation, so the guard outlives them (2 hours).
  */
-import { createHash } from "node:crypto";
 import type { DocumentReference, DocumentSnapshot, Firestore, Query, Transaction, WriteBatch } from "firebase-admin/firestore";
 import { FieldPath, Timestamp } from "firebase-admin/firestore";
 import { DomainError } from "../contract/errors.js";
+import { REDACTED_UID, deletionRecordId } from "./deletionIds.js";
 import { SCHEMA_VERSION, paths } from "./paths.js";
 
 /** PL R-1/R-4: account cleanup is targeted within 24 hours (not a verified guarantee before deployment). */
 export const ACCOUNT_CLEANUP_TARGET_MS = 24 * 3_600_000;
 /** Longer than an ID token's 1-hour life: no token issued before the deletion can still be used. */
 export const DELETED_ACCOUNT_GUARD_MS = 2 * 3_600_000;
-/** Stored in place of a deleted owner's uid on lifecycle records that must survive (PL R-1). */
-export const REDACTED_UID = "redacted";
+// REDACTED_UID (stored in place of a deleted owner's uid on lifecycle records that must survive, PL R-1)
+// and deletionRecordId live in deletionIds.ts (WP-D: no write API there); re-exported unchanged.
+export { REDACTED_UID, deletionRecordId } from "./deletionIds.js";
 /** Firestore allows 500 writes per batch; stay well below it. */
 const BATCH = 400;
 
 export type DeletionStep = "authDisabled" | "dataDeleted" | "authDeleted";
 export const DELETION_STEPS: readonly DeletionStep[] = ["authDisabled", "dataDeleted", "authDeleted"];
 
-export function deletionRecordId(uid: string): string {
-  return createHash("sha256").update(`bc-account-deletion:v1:${uid}`).digest("hex");
-}
 
 export function deletionRecordRef(db: Firestore, uid: string): DocumentReference {
   return db.doc(paths.accountDeletion(deletionRecordId(uid)));

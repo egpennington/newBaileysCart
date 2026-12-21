@@ -1,5 +1,7 @@
 /**
- * BC-PLAY-READY-01 R4a: entry point for scripts/ops/delete-account.mjs (operator account deletion).
+ * BC-PLAY-READY-01 R4a: the original, unbound operator deletion entry (runOperatorDeletion). Since WP-D,
+ * scripts/ops/delete-account.mjs runs the BOUND flow (ops/boundDeletion.ts) instead; runOperatorDeletion is
+ * kept unchanged only for its existing guard tests and is not reachable from any script.
  * BC-DEL-02 C-6: entry point for scripts/ops/scrub-reverse-edges.mjs (historical attribution remediation).
  * Initializes the Admin SDK for exactly one project: the approved hosted project (Application
  * Default Credentials of the operator, never a key file in the repository), or a demo- project
@@ -10,28 +12,15 @@ import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { selectBillingProvider } from "../billing/selectProvider.js";
 import { systemClock } from "../domain/clock.js";
-import { HOSTED_PROJECT_ID } from "../hostedProject.js";
+import { assertApprovedProject } from "./approvedProject.js";
 import { firebaseAuthPort } from "../persistence/accountDeletion.js";
 import { operatorDeleteAccount } from "./operatorAccountDeletion.js";
 import type { OperatorDeletionResult } from "./operatorAccountDeletion.js";
 import { scrubReverseEdges } from "./scrubReverseEdges.js";
 import type { RemediationMode, RemediationResult } from "./scrubReverseEdges.js";
 
-/** Refuses any project but the approved hosted one or a demo- project on the emulators. Returns true for the emulator. */
-export function assertApprovedProject(projectId: string): boolean {
-  const emulator = projectId.startsWith("demo-");
-  if (emulator) {
-    if (!process.env["FIRESTORE_EMULATOR_HOST"] || !process.env["FIREBASE_AUTH_EMULATOR_HOST"]) {
-      throw new Error("a demo- project needs FIRESTORE_EMULATOR_HOST and FIREBASE_AUTH_EMULATOR_HOST");
-    }
-  } else {
-    if (projectId !== HOSTED_PROJECT_ID) throw new Error(`refused: only ${HOSTED_PROJECT_ID} or a demo- emulator project`);
-    if (process.env["FIRESTORE_EMULATOR_HOST"] || process.env["FIREBASE_AUTH_EMULATOR_HOST"]) {
-      throw new Error("refused: emulator variables are set for a hosted run");
-    }
-  }
-  return emulator;
-}
+/** Refuses any project but the approved hosted one or a demo- project on the emulators (ops/approvedProject.ts). */
+export { assertApprovedProject };
 
 /** BC-DEL-02 C-6. Counts only are returned (and printed by the script). */
 export async function runReverseEdgeRemediation(projectId: string, mode: string): Promise<RemediationResult> {

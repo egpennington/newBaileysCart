@@ -108,6 +108,8 @@ npx --prefix functions firebase deploy --project penningtonlabs-baileyscart --on
 
 Order: rules and indexes first (deny-by-default), then functions, then hosting. The app (versionCode 2) is uploaded only after the deployment is verified (section 6).
 
+After any deployment, rollback, IAM change or index change: **invalidate the WP-D readiness attestation** (section 9.6) before the next deletion request is verified.
+
 ## 6. Verify the deployment (PL-PP-WP03-63)
 
 - `firebase functions:list --project penningtonlabs-baileyscart`: exactly the 19 callables and 2 scheduled functions, all `us-central1`, Node 22.
@@ -142,21 +144,81 @@ There is no previous known-good hosted release, so "rollback" means containment 
 
 Restore by redeploying the fixed, merged commit (section 5). The data is test data only; there are no backups (Firestore point-in-time recovery is not enabled).
 
-## 9. Account deletion requests without the app (PL requirement 2)
+## 9. Account deletion requests without the app (PL requirement 2; WP-D)
 
-The public page `/delete-account` tells people to email the PL-approved contact address from their account's address.
+The public page `/delete-account` tells people to email the PL-approved contact address from their account's address. The PL is the only operator (D-DEL-1). Applicable legal deadlines are binding; track them from the legally applicable trigger.
 
-1. Reply **to the sender's address** asking them to confirm. Do nothing until they confirm from that same address.
-2. Run, with your own Application Default Credentials (`gcloud auth application-default login`; no key file):
+**WP-D operational readiness is required before external beta admission** (CM-WPD-PL-OPS-02). Until it is established, a request receives only acknowledgement, processing-update or legally reviewed delay messages: **there is no interim final confirmation** (Alternative B).
+
+### 9.1 Messages: only three kinds
+
+| Kind | When | Never says |
+|---|---|---|
+| Acknowledgement | on receipt | that an account exists, progress, or completion |
+| Processing update | after the deletion ran, or a legally reviewed delay notice | that the deletion is complete |
+| **Final confirmation** | **only when `account-status verify` returned exit 0 with `classification: COMPLETE`** | anything about the "not verified" categories other than "retained or handled under policy" |
+
+A `delete-account` result, a missing Auth account or a missing deletion record is **never** enough for a final confirmation.
+
+### 9.2 Before the first case (separately authorized; hosted obligations O-1 to O-7)
+
+- The read-only service account (`WPD_READONLY_SA`) and the destructive service account (`WPD_DESTRUCTIVE_SA`) exist and are verified. Use them by impersonation only; a key file, your own credentials or Owner credentials are refused.
+- The restricted storage root `C:\PenningtonLabs-Restricted\BaileysCart\PrivacyOperations\` exists, is EFS-encrypted, and grants only you and SYSTEM. It is outside any repository and any sync or backup folder.
+- Both collection-group indexes are READY (DS-1). The historical remediation finished with a closing dry-run reporting `"clean": true` (DS-3).
+- Run the tools from a clean checkout of **exactly the deployed commit**, with `cd backend/functions && npm ci && npm run build`.
+- Record the readiness attestation `readiness.bc-wpd.json` in the restricted root (section 9.6).
+
+### 9.3 Procedure
+
+1. **Receive and log.** Record the date, the reference and the legal trigger. Send the **acknowledgement**.
+2. **Verify control.** Reply **to the sender's address** with a fresh challenge. Do nothing until they confirm from that same address. Never act on an address quoted in a message body.
+3. **Inspect** (read-only; the email is prompted and never typed on the command line):
 
    ```bash
-   cd backend/functions && npm ci && npm run build && cd ../..
-   node scripts/ops/delete-account.mjs --project penningtonlabs-baileyscart --email <address> --confirm <address>
+   node scripts/ops/account-status.mjs inspect --project penningtonlabs-baileyscart --out "C:\PenningtonLabs-Restricted\BaileysCart\PrivacyOperations"
    ```
 
-   It runs the same deletion as the app (`account.delete`), prints `COMPLETED` or `IN_PROGRESS` and a hashed record ID, never the uid. `NO_ACCOUNT` (exit 3): tell the person no account uses that address.
-3. `IN_PROGRESS` finishes through the scheduled deletion job; the lifecycle job reports anything overdue.
-4. Reply that the deletion is done. Delete the email thread after 30 days.
+   It prints the role, memberships and owned-family summary, and the name of the new correlation file. For an owner, confirm with the requester that deleting the account closes the family for every member. Exit 3 means no account uses that address. Exit 2 `SUBJECT_BUSY` means another open request exists for this account.
+4. **Delete**, bound to that inspection, within 4 hours of it (the email is prompted twice):
+
+   ```bash
+   node scripts/ops/delete-account.mjs --project penningtonlabs-baileyscart --correlation "C:\PenningtonLabs-Restricted\BaileysCart\PrivacyOperations\<correlation file>"
+   ```
+
+   Record the outcome, the hashed record ID and `remoteWrites` in the deletion log. Send a **processing update**.
+5. **Verify**, as often as needed, until `COMPLETE` or an escalation:
+
+   ```bash
+   node scripts/ops/account-status.mjs verify --project penningtonlabs-baileyscart --correlation "C:\PenningtonLabs-Restricted\BaileysCart\PrivacyOperations\<correlation file>"
+   ```
+
+6. **Confirm** only on verify exit 0 with `COMPLETE`. Send the **final confirmation**. Record the date.
+7. **Close.** Delete the correlation file and its `.subject.lock` file. Delete the mail thread from both mailboxes 30 days after resolution. The deletion log's retention (D-DEL-4) is not yet decided: keep it minimal and restricted.
+
+### 9.4 Results and escalation
+
+| Tool | Exit | Meaning | Action |
+|---|---|---|---|
+| delete-account | 0 | Executed (`REVOKED`), or a pre-existing deletion observed | Verify |
+| delete-account | 2 `SCOPE_CHANGED` | The account or its families changed since the inspection; **nothing was written** | Delete the old correlation file and lock, inspect again, and reconfirm with the requester |
+| delete-account | 2 (other) | Refused before any write: stale, already executed, wrong account, identity, storage | Follow the code; never retry the same file |
+| delete-account | 8 | Deletion ran; the local receipt was not saved | Verify within 2 hours |
+| delete-account | 9 | Deletion committed; a later step failed | Verify; do not run delete again |
+| delete-account | 10 | Whether anything was written is **unknown** | Do not retry. Verify, then escalate to CODI diagnosis |
+| verify | 4 | Purge pending (normal for an owner, within 24 hours) | Verify again later |
+| verify | 5 | Incomplete (reasons listed per check) | Verify again; escalate if it persists or the reason is not timing |
+| verify | 6 | Failed review | Escalate to CODI diagnosis |
+| verify | 1 or 7 | Error or unsupported | Escalate; never confirm |
+
+### 9.5 Rules
+
+- No historical remediation (`scrub-reverse-edges`) while any deletion request is open: it can make a bound delete refuse with `SCOPE_CHANGED`.
+- Representative, guardian and estate requests are not processed until legal review defines the process.
+- Requests to delete someone else's account or a whole family are refused.
+
+### 9.6 Readiness attestation (hosted)
+
+`readiness.bc-wpd.json` (format version 2) records, as of a date, that obligations O-1 to O-7 were recorded for the deployed commit and its indexes. It is a historical record, never a live check. It lasts at most 30 days (2,592,000 seconds). **Invalidate it immediately** (delete it, or rename it to `readiness.bc-wpd.superseded-<date>.json`) after any deployment, rollback, IAM change, index change, Firestore configuration change, or change to the restricted storage's permissions or encryption. Write a new one, with `supersedes` set, only after re-recording the affected obligations. Without a valid attestation, verify never returns `COMPLETE`.
 
 ## 10. Scheduled jobs: evidence (PL requirement 3, PL-PP-WP03-64)
 

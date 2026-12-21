@@ -1,0 +1,29 @@
+# New in WP-D (BC-LEGAL-02 privacy operations; R5 specification ratified with CM-WPD-PL-OPS-01/02, CM-WPD-R5-FINAL, CM-WPD-FINAL-01/02; PL implementation authorization 2026-12-20; register v1.41).
+id: PL-PP-WP03-122
+name: "WP-D inspect: prompt-only non-echo email; sanitized output without identifiers; correlation file (format v4) created exclusively in verified restricted storage under the PL-selected root; atomic subject lock (one open request per account)"
+feature: "backend/functions/src/ops/statusCli.ts inspect, promptInput.ts, correlationStore.ts, storageChecks.ts"
+suite: PS-RETENTION
+risk: high
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "WP-D (local emulators and the PL Windows machine; nothing deployed)"
+slice_coverage: "PARTIAL. Local evidence; FORGE FULL, GAI D4 and hosted obligations O-1 to O-7 pending"
+preconditions:
+  - "develop@5cb4085 + the WP-D candidate (uncommitted; see C:/dev/wp-d-evidence/)"
+steps:
+  - "D1 unit wpdPrompt.test.ts (A-64, fake TTY); wpdOps.test.ts storage A-28 (fakes and a real NTFS junction), subject lock wx, temporary files in the root"
+  - "D2 emulator wpdAccountStatus.test.ts A-01/A-19, A-04, A-62; wpdScenarios.test.ts A-02, A-29"
+  - "D3 operator journey step 1 and step 7 (argv email refused)"
+  - "Negative controls NC-327 (NC-D4), NC-338..340 (NC-D15..17), NC-341 (NC-D18), NC-376 (NC-D53), NC-378 (NC-D55)"
+  - "Supporting: proof F-3 (wpdLockRace.test.ts, 10 rounds x 6 processes on NTFS)"
+expected:
+  - "Every check passes; each negative control is caught through its own test and mutation-specific assertion, its file restored and confirmed by SHA-256, with the full log kept"
+evidence:
+  - "C:/dev/wp-d-evidence/"
+depths:
+  D1: "PASS: wpdPrompt.test.ts 6/6; wpdOps.test.ts storage and store tests (logs/unit-full-final.log)"
+  D2: "PASS: emulator A-01/A-19, A-04, A-62, A-02, A-29 (logs/emulator-full-attempt2.log)"
+  D3: "PASS: D3 journey steps 1 and 7 (journeys/run2/result.json; run1 15/16 kept: a journey-script expectation error, corrected)"
+  D4: "PENDING: GAI independent challenge (not self-certified)"
+status: "PARTIAL: local evidence; FORGE FULL and GAI D4 pending; hosted obligations O-1 to O-7 NOT_RUN. FORGE runs and self-tests are CI and supporting evidence, not a depth; real-console echo check on the PL Windows terminal NOT_RUN (OBS-WPD-2); restricted-root ACL/EFS on the provisioned root (O-2) NOT_RUN"

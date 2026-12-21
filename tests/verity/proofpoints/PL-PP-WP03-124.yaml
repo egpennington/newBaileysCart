@@ -1,0 +1,29 @@
+# New in WP-D (BC-LEGAL-02 privacy operations; R5 specification ratified with CM-WPD-PL-OPS-01/02, CM-WPD-R5-FINAL, CM-WPD-FINAL-01/02; PL implementation authorization 2026-12-20; register v1.41).
+id: PL-PP-WP03-124
+name: "WP-D subject binding and both invitedBy locations: verification by the correlation uid and effective scope only (never by email); correlation validation, replay refusal and append-only serverObserved; uid-wide V4e (memberships) and V4g (members) collection-group checks with no fallback; every query literal pinned to the deletion cleanup"
+feature: "backend/functions/src/ops/accountStatus.ts V4e/V4g, correlationStore.ts"
+suite: PS-RETENTION
+risk: high
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "WP-D (local emulators and the PL Windows machine; nothing deployed)"
+slice_coverage: "PARTIAL. Local evidence; FORGE FULL, GAI D4 and hosted obligations O-1 to O-7 pending"
+preconditions:
+  - "develop@5cb4085 + the WP-D candidate (uncommitted; see C:/dev/wp-d-evidence/)"
+steps:
+  - "D1 unit wpdVerify.test.ts correlation validation (NC-D8), effective scope; wpdOps.test.ts store append-only"
+  - "D2 emulator wpdScenarios.test.ts A-09(b)/A-40 (residue, then C-6 apply), A-14, A-37; wpdAccountStatus.test.ts A-55"
+  - "D3 operator journey (owner with an invitee): verify COMPLETE after the purge"
+  - "Negative controls NC-326 (NC-D3), 331, 332, 333, 349, 363 (NC-D40), 369"
+  - "Supporting: FORGE literal pins (A-50); hosted index readiness O-5 is a separate obligation"
+expected:
+  - "Every check passes; each negative control is caught through its own test and mutation-specific assertion, its file restored and confirmed by SHA-256, with the full log kept"
+evidence:
+  - "C:/dev/wp-d-evidence/"
+depths:
+  D1: "PASS: wpdVerify.test.ts and wpdOps.test.ts (logs/unit-full-final.log)"
+  D2: "PASS: emulator A-09(b)/A-40, A-14, A-37, A-55 (logs/emulator-full-attempt2.log). The emulator ignores index declarations: FAILED_PRECONDITION is proven with a fake port (A-38)"
+  D3: "PASS: D3 journey step 5 (journeys/run2/result.json; run1 15/16 kept: a journey-script expectation error, corrected)"
+  D4: "PENDING: GAI independent challenge (not self-certified)"
+status: "PARTIAL: local evidence; FORGE FULL and GAI D4 pending; hosted obligations O-1 to O-7 NOT_RUN. FORGE runs and self-tests are CI and supporting evidence, not a depth; hosted collection-group index readiness (O-5) and remediation (O-6) NOT_RUN"

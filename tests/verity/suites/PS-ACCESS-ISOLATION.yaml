@@ -42,3 +42,5 @@ proofpoints_in_bc_r4b_f1:
 scope_note_bc_elig_01: "BC-ELIG-01 (PL implementation authorization 2026-12-10; register v1.29): trial eligibility, keys, G-02 recovery, Operation Yukon conversion. Emulator and FORGE evidence; hosted and physical-phone parts deferred to R4c."
 proofpoints_in_bc_elig_01:
   - PL-PP-WP03-83 (partial)
+proofpoints_in_wp_d:
+  - PL-PP-WP03-121 (partial)
