@@ -3,7 +3,9 @@
  * the app installed. The public page (backend/hosting/public/delete-account.html) asks the person to
  * email the PL-approved contact address FROM the address of their Bailey's Cart account. After the
  * operator has confirmed the request by replying to that same address (docs/R4_HOSTED_RUNBOOK.md),
- * the operator runs scripts/ops/delete-account.mjs, which calls this function.
+ * the operator ran scripts/ops/delete-account.mjs, which called this function. Since WP-D, the script runs
+ * the bound flow (ops/boundDeletion.ts: inspected subject and scope bound inside the revocation
+ * transaction); this unbound function is unchanged and kept for its existing tests.
  *
  * It runs exactly the in-app path: account.delete's handler (same billing check, same revocation
  * transaction, same durable record, same worker), with an operator actor in place of the person's

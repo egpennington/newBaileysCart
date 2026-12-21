@@ -34,6 +34,20 @@ if (process.env.GOOGLE_APPLICATION_CREDENTIALS) {
 }
 const lib = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '../../backend/functions/lib/src/ops/cli.js');
 try {
+  if (!project.startsWith('demo-')) {
+    // The project guard runs first (unchanged behaviour), then the identity check.
+    const { assertApprovedProject } = await import(pathToFileURL(path.join(path.dirname(lib), 'approvedProject.js')).href);
+    assertApprovedProject(project);
+    // WP-D (D-R3-3, D-R5-4): hosted remediation runs only under the destructive service account
+    // (WPD_DESTRUCTIVE_SA); a person's own or Owner credentials are refused before anything is read.
+    const { createRequire } = await import('node:module');
+    const functionsDir = path.resolve(path.dirname(lib), '../../..');
+    const { initializeApp, applicationDefault } = createRequire(path.join(functionsDir, 'package.json'))('firebase-admin/app');
+    const { enforceIdentity, REMEDIATION_REQUIRED } = await import(pathToFileURL(path.join(path.dirname(lib), 'identityCheck.js')).href);
+    const { googleIdentityPortFor } = await import(pathToFileURL(path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), 'lib', 'wpd-google-identity.mjs')).href);
+    const app = initializeApp({ projectId: project, credential: applicationDefault() }, 'wpd-remediation-identity');
+    await enforceIdentity(googleIdentityPortFor(app), { profile: 'DESTRUCTIVE', expectedServiceAccount: process.env.WPD_DESTRUCTIVE_SA ?? '', projectId: project, required: REMEDIATION_REQUIRED });
+  }
   const { runReverseEdgeRemediation } = await import(pathToFileURL(lib).href);
   const result = await runReverseEdgeRemediation(project, mode);
   console.log(JSON.stringify(result));

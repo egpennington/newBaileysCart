@@ -1,0 +1,29 @@
+# New in WP-D (BC-LEGAL-02 privacy operations; R5 specification ratified with CM-WPD-PL-OPS-01/02, CM-WPD-R5-FINAL, CM-WPD-FINAL-01/02; PL implementation authorization 2026-12-20; register v1.41).
+id: PL-PP-WP03-126
+name: "WP-D destructive binding: destructive runtime identity (user and Owner credentials and over-privileged identities refused); the operator-only in-transaction comparison of scope instance identity (edge createTime/updateTime, owned lifecycleRevision and familyEpoch, owner-member digest) refuses SCOPE_CHANGED before any write, including exact ABA; both pre-existing exits attributed PREEXISTING or UNDETERMINED; remoteWrites NONE/OCCURRED/UNKNOWN per CM-WPD-FINAL-01; intent, receipt and readback; public account.delete unchanged"
+feature: "backend/functions/src/commands/accountDelete.ts operatorBinding; ops/boundDeletion.ts; domain/scopeIdentity.ts; scripts/ops/delete-account.mjs"
+suite: PS-RETENTION
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "WP-D (local emulators and the PL Windows machine; nothing deployed)"
+slice_coverage: "PARTIAL. Local evidence; FORGE FULL, GAI D4 and hosted obligations O-1 to O-7 pending"
+preconditions:
+  - "develop@5cb4085 + the WP-D candidate (uncommitted; see C:/dev/wp-d-evidence/)"
+steps:
+  - "D1 unit wpdOps.test.ts scope identity (ABA, ids-only, lifecycle, digest) and destructive identity A-58/A-59"
+  - "D2 emulator wpdAccountStatus.test.ts A-21, A-34/A-42, A-45; wpdScenarios.test.ts A-14, A-22 to A-27, A-35, A-36, A-43, A-44, A-46, A-47, A-60, A-61; existing account-deletion suites unchanged (r2FamilyAccount, f1AccountDeletion, r4aHosted, del02*)"
+  - "D3 operator journey steps 2 and 6 (bound delete, readback, replay refused)"
+  - "Negative controls NC-333..337, 346..348, 352..358, 365, 372..375"
+  - "Supporting: proof F-1 (updateTime semantics), FORGE seam isolation (NC-D23)"
+expected:
+  - "Every check passes; each negative control is caught through its own test and mutation-specific assertion, its file restored and confirmed by SHA-256, with the full log kept"
+evidence:
+  - "C:/dev/wp-d-evidence/"
+depths:
+  D1: "PASS: wpdOps.test.ts (logs/unit-full-final.log)"
+  D2: "PASS: emulator scenarios listed in steps and the existing deletion suites (logs/emulator-full-attempt2.log)"
+  D3: "PASS: D3 journey steps 2 and 6 (journeys/run2/result.json; run1 15/16 kept: a journey-script expectation error, corrected)"
+  D4: "PENDING: GAI independent challenge (not self-certified)"
+status: "PARTIAL: local evidence; FORGE FULL and GAI D4 pending; hosted obligations O-1 to O-7 NOT_RUN. FORGE runs and self-tests are CI and supporting evidence, not a depth; destructive service account (O-7) and deployed backend with the B-2 change (O-3) NOT_RUN"

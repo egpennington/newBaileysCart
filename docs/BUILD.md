@@ -276,7 +276,7 @@ Gate C is CLOSED: nothing is created, billed or deployed yet. `docs/R4_HOSTED_RU
 
 - `node scripts/check-hosting.mjs` (FORGE, template mode) checks the Hosting site in `backend/hosting/public`; `--deploy` additionally refuses placeholders, a missing domain or a missing `assetlinks.json`.
 - `node scripts/make-assetlinks.mjs` writes `assetlinks.json` with the Play app-signing fingerprint only, once it is recorded in `config/signing-fingerprints.json`.
-- `node scripts/ops/delete-account.mjs` runs an operator account deletion (requests received through the public deletion page).
+- `node scripts/ops/account-status.mjs` (WP-D) inspects an account read-only before an operator deletion and verifies its completion afterwards; `node scripts/ops/delete-account.mjs` runs the operator account deletion bound to that inspection (requests received through the public deletion page). Procedure: `docs/R4_HOSTED_RUNBOOK.md` section 9.
 
 ## Known local-environment issue
 
