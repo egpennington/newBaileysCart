@@ -17,6 +17,7 @@ const OWNER = "read-owner";
 const MEMBER = "read-member";
 const REVOKED = "read-revoked";
 const ODD_STATE = "read-odd-state";
+const PENDING = "read-pending-child";
 const C_OWNER = "read-c-owner";
 const G_MEMBER = "read-g-member";
 const ITEM = "11111111-1111-4111-8111-111111111111";
@@ -55,6 +56,8 @@ const seeded: Record<string, Record<string, unknown>> = {
   [`families/${F}/members/${REVOKED}`]: { role: "MEMBER", state: "REVOKED" },
   // A membership document without an ACTIVE state (existence alone must not grant access).
   [`families/${F}/members/${ODD_STATE}`]: { role: "MEMBER" },
+  // WP-A Slice 1 (D11): a child membership awaiting email verification grants nothing.
+  [`families/${F}/members/${PENDING}`]: { role: "MEMBER", state: "PENDING_VERIFICATION" },
   [`families/${F}/listItems/${ITEM}`]: { name: "Milk", category: "DAIRY", checked: false, rev: 1 },
   [`families/${F}/listMeta/current`]: { familyEpoch: 1 },
   [`families/${F}/listMeta/other`]: { familyEpoch: 1 },
@@ -89,6 +92,7 @@ describe("everyone else is denied the family list", () => {
     "an unverified email (ACTIVE member)": token(MEMBER, false),
     "a REVOKED member": token(REVOKED),
     "a membership document without ACTIVE state": token(ODD_STATE),
+    "a PENDING_VERIFICATION child membership with a verified email (WP-A D11)": token(PENDING),
     "household C (another family's owner)": token(C_OWNER),
     "a user with no membership at all": token("read-stranger"),
   };

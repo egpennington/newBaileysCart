@@ -95,6 +95,14 @@ describe('WP-D query literals match the deletion cleanup (A-50, NC-D40 detector)
     ['anyQ("V5f", "closureCases", "ownerUid")', 'db.collection(paths.closureCasesCollection).where("ownerUid", "==", uid)', cleanup],
     ['anyQ("V5g", "ownershipReleaseAudits", "ownerUid")', 'db.collection("ownershipReleaseAudits").where("ownerUid", "==", uid)', cleanup],
     ['`users/${uid}/memberships`, where: []', 'deleteAll(db, db.collection(paths.userMemberships(uid)))', cleanup],
+    // WP-A family participation Slice 1 (spec r3 §3.8).
+    ['anyQ("V5k", "consents", "guardianUid")', 'consents.where("guardianUid", "==", uid)', cleanup],
+    ['anyQ("V5l", "consents", "childUid")', 'consents.where("childUid", "==", uid)', cleanup],
+    ['anyQ("V5m", "childSetupCodes", "guardianUid")', 'codes.where("guardianUid", "==", uid)', cleanup],
+    ['anyQ("V5n", "childSetupCodes", "childUid")', 'codes.where("childUid", "==", uid)', cleanup],
+    ['anyQ("V5o", "childSetupCodes", "claim.uid")', 'codes.where("claim.uid", "==", uid)', cleanup],
+    // WP-A Slice 4 (criterion 41).
+    ['anyQ("V5p", "users", "guardianUid")', 'db.collection(paths.usersCollection).where("guardianUid", "==", uid)', cleanup],
     ['["items", "listItems", "listMeta", "members"]', 'for (const sub of ["items", "listItems", "listMeta", "members"])', purge],
     ['path: "invites", where: [["familyId", fid]]', 'db.collection("invites").where("familyId", "==", familyId)', purge],
     ['path: "confirmationTokens", where: [["familyId", fid]]', 'db.collection("confirmationTokens").where("familyId", "==", familyId)', purge],
@@ -105,9 +113,24 @@ describe('WP-D query literals match the deletion cleanup (A-50, NC-D40 detector)
       assert.ok(src.includes(theirs), `the cleanup still uses ${theirs} (NC-D40 detector)`);
     });
   }
+  test('pin: V5r (WP-A Slice 5, CM-S5-04): verify and the deletion scrub name the same support request field', () => {
+    assert.ok(status.includes('anyQ("V5r", "users", "supportExportRequest.childUid")'), 'verify checks the support request (NC-D40 detector)');
+    assert.match(read(`${FN}/persistence/paths.ts`), /export const SUPPORT_REQUEST_CHILD_UID = "supportExportRequest\.childUid";/);
+    assert.ok(cleanup.includes('where(SUPPORT_REQUEST_CHILD_UID, "==", uid), () => ({ [SUPPORT_REQUEST_FIELD]: FieldValue.delete() })'), 'account deletion removes the request');
+  });
+  test('pin: V5q (WP-A Slice 5, MR-RT-1): verify and the deletion scrub name the same retention cursor field', () => {
+    const cursors = read(`${FN}/persistence/retentionCursors.ts`);
+    assert.ok(status.includes('anyQ("V5q", "childRetentionCursors", "afterId")'), 'verify checks the retention cursor (NC-D40 detector)');
+    assert.match(cursors, /export const RETENTION_CURSORS_COLLECTION = "childRetentionCursors";/);
+    assert.match(cursors, /export const CURSOR_ID_FIELD = "afterId";/);
+    assert.ok(cursors.includes('db.collection(RETENTION_CURSORS_COLLECTION).where(CURSOR_ID_FIELD, "==", uid)'), 'the scrub selects cursors by the uid');
+    assert.ok(cleanup.includes('await scrubRetentionCursors(db, uid);'), 'account deletion scrubs the cursors');
+    const tail = cleanup.slice(cleanup.indexOf('for (const path of [paths.user(uid), paths.trialLedger(uid), paths.invitePreviewThrottle(uid)]) await db.doc(path).delete();'));
+    assert.ok(tail.indexOf('await scrubRetentionCursors(db, uid);') > 0, 'the scrub runs after the users document is deleted');
+  });
   test('the paths helpers resolve to the literal collections verify names', () => {
     const paths = read(`${FN}/persistence/paths.ts`);
-    for (const [k, v] of [['familiesCollection', '"families"'], ['closureCasesCollection', '"closureCases"']]) assert.match(paths, new RegExp(`${k}:\\s*${v}`));
+    for (const [k, v] of [['familiesCollection', '"families"'], ['closureCasesCollection', '"closureCases"'], ['consentsCollection', '"consents"'], ['childSetupCodesCollection', '"childSetupCodes"'], ['usersCollection', '"users"']]) assert.match(paths, new RegExp(`${k}:\\s*${v}`));
     assert.match(paths, /familyMembers: \(familyId: string\) => `families\/\$\{familyId\}\/members`/);
     assert.match(paths, /userMemberships: \(uid: string\) => `users\/\$\{uid\}\/memberships`/);
   });

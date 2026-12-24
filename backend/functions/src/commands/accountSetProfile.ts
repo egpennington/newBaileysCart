@@ -18,6 +18,7 @@ import { toRfc3339 } from "../domain/clock.js";
 import { idempotencyKey, requestHash } from "../persistence/idempotency.js";
 import { paths } from "../persistence/paths.js";
 import { assertAccountNotDeleted } from "../persistence/accountDeletion.js";
+import { assertNotChildInTx } from "../persistence/childRecords.js";
 import type { Actor } from "./familiesCreate.js";
 import { idempotencyRecord } from "./familySync.js";
 import { MAX_TRANSACTION_ATTEMPTS } from "./lifecycleCommon.js";
@@ -36,6 +37,7 @@ export function accountSetProfileHandler(deps: { readonly db: Firestore; readonl
     return db.runTransaction(
       async (tx) => {
         await assertAccountNotDeleted(tx, db, actor.uid); // R2: no new data for an account being deleted
+        await assertNotChildInTx(tx, db, actor.uid); // WP-A S1: the guardian names the child
         const idem = await tx.get(idemRef);
         if (idem.exists) {
           if (idem.get("command") !== command || idem.get("requestHash") !== hash) throw new DomainError("IDEMPOTENCY_KEY_REUSED");

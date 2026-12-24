@@ -18,6 +18,7 @@ import { parseConfirmEmailRequest } from "../contract/validate.js";
 import type { Clock } from "../domain/clock.js";
 import { toRfc3339 } from "../domain/clock.js";
 import { assertAccountNotDeleted } from "../persistence/accountDeletion.js";
+import { assertNotChildAccount } from "../domain/ageBand.js";
 import { loadEligibility, loadKeys, verifiedEmailOf } from "../persistence/eligibility.js";
 import type { EligibilityDeps } from "../persistence/eligibility.js";
 import { paths } from "../persistence/paths.js";
@@ -46,6 +47,7 @@ export function accountConfirmEmailHandler(deps: ConfirmEmailDeps) {
       async (tx) => {
         await assertAccountNotDeleted(tx, db, actor.uid);
         const user = await tx.get(userRef);
+        assertNotChildAccount(user.exists ? user.data() : undefined); // WP-A S1: no eligibility record for a child
         const plan = await loadEligibility(tx, db, ring, actor.uid, email, user, deps.clock.nowMillis());
         await deps.eligibility.afterRead?.();
         plan.adoptCounting();

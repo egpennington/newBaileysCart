@@ -22,6 +22,7 @@ import { toRfc3339 } from "../domain/clock.js";
 import { familyLifecycleFrom } from "../persistence/lifecycleStore.js";
 import { paths } from "../persistence/paths.js";
 import { assertAccountNotDeleted } from "../persistence/accountDeletion.js";
+import { assertNotChildInTx } from "../persistence/childRecords.js";
 import type { Actor } from "./familiesCreate.js";
 import { FAMILY_MEMBER_CAPACITY, inviteCodeHash } from "./familySync.js";
 import { MAX_TRANSACTION_ATTEMPTS } from "./lifecycleCommon.js";
@@ -54,6 +55,7 @@ export function invitesPreviewHandler(deps: { readonly db: Firestore; readonly c
     const { outcome, nowMillis } = await db.runTransaction(
       async (tx) => {
         await assertAccountNotDeleted(tx, db, actor.uid); // R2: no new data for an account being deleted
+        await assertNotChildInTx(tx, db, actor.uid); // WP-A S1: children join only through children.redeem
         const nowMillis = deps.clock.nowMillis();
         // Every read happens before the single write (Firestore transaction rule).
         const [throttle, invite] = await tx.getAll(throttleRef, inviteRef);

@@ -15,8 +15,6 @@ import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
-import com.google.firebase.auth.FirebaseAuthUserCollisionException
-import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.UserProfileChangeRequest
 import com.penningtonlabs.baileyscart.core.model.offline.Category
 import com.penningtonlabs.baileyscart.core.model.offline.ItemId
@@ -48,11 +46,11 @@ internal object FamilySyncRuntime {
     fun trace(line: String) = familyEnvironment().trace(line)
 }
 
-/** R1b: the three account screens before sign-in. */
-enum class AuthMode { SIGN_IN, CREATE_ACCOUNT, RESET_PASSWORD }
+/** R1b: the account screens before sign-in. WP-A Slice 2: "Join your family!" and child setup. */
+enum class AuthMode { SIGN_IN, CREATE_ACCOUNT, RESET_PASSWORD, JOIN_YOUR_FAMILY, SETUP_CHILD }
 
-/** R1b: the pages of the family app once a family is open. */
-enum class FamilyPage { LIST, MEMBERS, INVITE, SETTINGS }
+/** R1b: the pages of the family app once a family is open. WP-A Slice 2: Invite your child (owner). */
+enum class FamilyPage { LIST, MEMBERS, INVITE, SETTINGS, INVITE_CHILD }
 
 sealed interface FamilyUi {
     data object Starting : FamilyUi
@@ -62,13 +60,14 @@ sealed interface FamilyUi {
     /** R1b: a display name is set once, before creating or joining a family (AC-2). */
     data class NeedsName(val busy: Boolean = false, val message: String? = null) : FamilyUi
 
-    data class Unverified(val email: String, val message: String? = null) : FamilyUi
+    /** [child]: a child account finishing setup (the child copy; activation follows verification). */
+    data class Unverified(val email: String, val message: String? = null, val child: Boolean = false) : FamilyUi
 
     /**
      * [conversion] (BC-ELIG-01): show the Operation Yukon conversion copy; true only when the server
      * says this account had an accepted membership that ended (Conversion.showConversion).
      */
-    data class NoFamily(val busy: Boolean = false, val message: String? = null, val conversion: Boolean = false) : FamilyUi
+    data class NoFamily(val busy: Boolean = false, val message: String? = null, val conversion: Boolean = false, val child: Boolean = false) : FamilyUi
 
     data class InFamily(
         val screen: EngineScreen,
@@ -82,6 +81,12 @@ sealed interface FamilyUi {
         val invite: InviteIssued? = null,
         val busy: Boolean = false,
         val message: String? = null,
+        /** WP-A Slice 2: a child account (restricted UI; the server enforces the same restrictions). */
+        val isChild: Boolean = false,
+        /** WP-A Slice 2, owner: this guardian's children (children.list), null until loaded. */
+        val children: List<ChildSummary>? = null,
+        /** WP-A Slice 2, owner: the code just issued, with the child's name (shown once). */
+        val childCode: Pair<String, ChildCodeIssued>? = null,
     ) : FamilyUi
 
     /** R2: [reason] chooses the message; [familyName] is the name this device last knew, if any. */
@@ -105,6 +110,16 @@ data class DeletePrompt(
     val check: Long,
     val busy: Boolean = false,
     val message: String? = null,
+)
+
+/** WP-A Slice 2: the guardian's confirmation (password re-entry) to remove a child's access or delete their account. */
+data class ChildActionPrompt(
+    val delete: Boolean,
+    val child: ChildSummary,
+    val busy: Boolean = false,
+    val message: String? = null,
+    /** WP-A Slice 4: Invite again (children.reinvite also needs a recent sign-in). */
+    val reinvite: Boolean = false,
 )
 
 /** The sign-out confirmation (D11-3). [unsent] is null when the count is not known (store locked or opening). */
@@ -137,6 +152,10 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
 
     /** R2: non-null while the Delete-account confirmation is shown. */
     var deletePrompt: DeletePrompt? by mutableStateOf(null)
+        private set
+
+    /** WP-A Slice 2: non-null while a guardian confirms removing a child's access or deleting their account. */
+    var childPrompt: ChildActionPrompt? by mutableStateOf(null)
         private set
 
     /** R1b: joining a family (preview, verify, join), shown over the current screen when not Idle. */
@@ -190,6 +209,14 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
     /** R1b: an invite link that arrived before the account could preview it (signed out or unnamed). */
     private var pendingLink: String? = null
 
+    /** WP-A Slice 2: the signed-in account's child block from the last session (null for adults). */
+    private var childAccount: ChildSelf? = null
+
+    /** WP-A Slice 2: reused while the same registration or redemption is retried (server idempotency/lease). */
+    private var pendingRegister: Pair<String, String>? = null
+    private var pendingRedeem: Pair<String, String>? = null
+    private var pendingChildInvite: Pair<String, String>? = null
+
     /** Reused until the command succeeds, so a retry is the same operation (idempotency). */
     private var pendingCreateOpId: String? = null
     private var pendingInviteOpId: String? = null
@@ -218,19 +245,100 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
 
     // ---- account -------------------------------------------------------------------------------
 
+    /**
+     * WP-A Slice 2 (spec r3 §3.5): after an under-18 answer the create form is not offered again on this
+     * device; "Join your family!" is shown instead (RD-7). A UX measure only: the server decides (L-2).
+     */
     fun showAuth(mode: AuthMode) {
-        ui = FamilyUi.SignedOut(mode)
+        val refused = prefs.getBoolean(AGE_REFUSED_KEY, false)
+        ui = FamilyUi.SignedOut(if (mode == AuthMode.CREATE_ACCOUNT && refused) AuthMode.JOIN_YOUR_FAMILY else mode)
     }
 
-    fun signUp(email: String, password: String) = authStep(AuthMode.CREATE_ACCOUNT, email) {
-        auth.createUserWithEmailAndPassword(email.trim(), password).addOnCompleteListener(mainExecutor) { t ->
-            // Task.result throws on a failed task: check success first (offline sign-up must not crash).
+    /**
+     * WP-A Slice 2: every account is created by the server (account.register, with the neutral date-of-birth
+     * screen). The app then signs in like any account and sends the usual verification email. The app never
+     * creates a Firebase Auth account itself (scripts/check-no-client-signup.mjs).
+     */
+    fun signUp(email: String, password: String, day: String, month: String, year: String) {
+        val dob = ChildAccounts.dateOfBirth(day, month, year)
+        val problem = when {
+            !ChildAccounts.validEmail(email) -> ChildCopy.EMAIL_INVALID
+            !ChildAccounts.validPassword(password) -> ChildCopy.PASSWORD_SHORT
+            dob == null -> ChildCopy.DOB_INVALID
+            else -> null
+        }
+        if (problem != null || dob == null) {
+            ui = FamilyUi.SignedOut(AuthMode.CREATE_ACCOUNT, message = problem)
+            return
+        }
+        val key = email.trim().lowercase()
+        val opId = pendingRegister?.takeIf { it.first == key }?.second ?: UUID.randomUUID().toString()
+        pendingRegister = key to opId
+        ui = FamilyUi.SignedOut(AuthMode.CREATE_ACCOUNT, busy = true)
+        backend.register(opId, dob, email, password) { r ->
+            when (r) {
+                is CallResult.Ok -> {
+                    pendingRegister = null
+                    signInNewAccount(email, password, AuthMode.CREATE_ACCOUNT)
+                }
+                is CallResult.Rejected -> when (val outcome = ChildAccounts.registerRefusal(r.code)) {
+                    ChildAccounts.RegisterOutcome.JoinYourFamily -> {
+                        pendingRegister = null
+                        prefs.edit { putBoolean(AGE_REFUSED_KEY, true) }
+                        ui = FamilyUi.SignedOut(AuthMode.JOIN_YOUR_FAMILY)
+                    }
+                    is ChildAccounts.RegisterOutcome.Message -> ui = FamilyUi.SignedOut(AuthMode.CREATE_ACCOUNT, message = outcome.text)
+                }
+                else -> ui = FamilyUi.SignedOut(AuthMode.CREATE_ACCOUNT, message = UNREACHABLE)
+            }
+        }
+    }
+
+    /**
+     * WP-A Slice 2 (spec r3 §3.6): set up a child account with the parent's setup code, the authorized email and a
+     * password the child chooses. The server creates the account (unverified); the app signs in and sends the
+     * verification email; the membership activates only after the link is opened.
+     */
+    fun setupChild(rawCode: String, email: String, password: String) {
+        val code = ChildAccounts.normalizeCode(rawCode)
+        val problem = when {
+            code == null -> ChildCopy.SETUP_INVALID
+            !ChildAccounts.validEmail(email) -> ChildCopy.EMAIL_INVALID
+            !ChildAccounts.validPassword(password) -> ChildCopy.PASSWORD_SHORT
+            else -> null
+        }
+        if (problem != null || code == null) {
+            ui = FamilyUi.SignedOut(AuthMode.SETUP_CHILD, message = problem)
+            return
+        }
+        val key = code + "|" + email.trim().lowercase()
+        val opId = pendingRedeem?.takeIf { it.first == key }?.second ?: UUID.randomUUID().toString()
+        pendingRedeem = key to opId
+        ui = FamilyUi.SignedOut(AuthMode.SETUP_CHILD, busy = true)
+        backend.redeemChild(opId, code, email, password) { r ->
+            when (r) {
+                is CallResult.Ok -> {
+                    pendingRedeem = null
+                    signInNewAccount(email, password, AuthMode.SETUP_CHILD)
+                }
+                is CallResult.Rejected -> ui = FamilyUi.SignedOut(AuthMode.SETUP_CHILD, message = ChildAccounts.redeemRefusal(r.code))
+                else -> ui = FamilyUi.SignedOut(AuthMode.SETUP_CHILD, message = UNREACHABLE)
+            }
+        }
+    }
+
+    /** After a server-created account: sign in, send the verification email, continue. The same answer on failure. */
+    private fun signInNewAccount(email: String, password: String, mode: AuthMode) {
+        auth.signInWithEmailAndPassword(email.trim(), password).addOnCompleteListener(mainExecutor) { t ->
             val user = if (t.isSuccessful) t.result?.user else null
             if (user == null) {
-                ui = FamilyUi.SignedOut(AuthMode.CREATE_ACCOUNT, message = authMessage(t.exception))
+                ui = FamilyUi.SignedOut(
+                    if (mode == AuthMode.SETUP_CHILD) AuthMode.SETUP_CHILD else AuthMode.SIGN_IN,
+                    message = if (t.exception is FirebaseNetworkException) UNREACHABLE else ChildCopy.SIGN_IN_AFTER_REGISTER,
+                )
                 return@addOnCompleteListener
             }
-            user.sendEmailVerification().addOnCompleteListener(mainExecutor) { resume() }
+            if (user.isEmailVerified) resume() else user.sendEmailVerification().addOnCompleteListener(mainExecutor) { resume() }
         }
     }
 
@@ -261,8 +369,6 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun authMessage(e: Exception?): String = when (e) {
-        is FirebaseAuthWeakPasswordException -> "Choose a longer password (at least 6 characters)."
-        is FirebaseAuthUserCollisionException -> "An account already uses that email. Sign in instead."
         is FirebaseAuthInvalidCredentialsException, is FirebaseAuthInvalidUserException -> "The email or password isn't right."
         is FirebaseNetworkException -> UNREACHABLE
         else -> "Something went wrong. Try again."
@@ -320,7 +426,7 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
                 if (join is JoinState.NeedsVerification) {
                     joinFlow.confirmJoin() // stays NeedsVerification
                 } else {
-                    ui = FamilyUi.Unverified(fresh?.email ?: "", "Not verified yet. Open the link in the email first.")
+                    ui = FamilyUi.Unverified(fresh?.email ?: "", "Not verified yet. Open the link in the email first.", child = childAccount != null)
                 }
                 return@addOnCompleteListener
             }
@@ -335,6 +441,11 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
             val current = ui
             if (current is FamilyUi.Unverified) ui = current.copy(message = "Verification email sent again.")
         }
+    }
+
+    /** WP-A Slice 2: "I have a setup code" (from "Join your family!" or the sign-in screen). */
+    fun showChildSetup() {
+        ui = FamilyUi.SignedOut(AuthMode.SETUP_CHILD)
     }
 
     /** Step 1 of sign-out (D11-3): always confirmed first, showing the unsent changes it will discard. */
@@ -410,6 +521,7 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
         prefs.edit {
             remove(lastFamilyKey(uid))
             remove(ownerKey(uid))
+            remove(childKey(uid))
             for (fid in known) {
                 remove(accessKey(uid, fid) + ":ro")
                 remove(accessKey(uid, fid) + ":until")
@@ -589,8 +701,21 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
     private fun resume() {
         val user = auth.currentUser
         when {
-            user == null -> ui = FamilyUi.SignedOut()
-            user.displayName.isNullOrBlank() -> ui = FamilyUi.NeedsName()
+            user == null -> {
+                childAccount = null
+                ui = FamilyUi.SignedOut()
+            }
+            // WP-A Slice 2: a child account has no Auth display name (the guardian named them on the server). Ask the
+            // server before showing the name step; offline, a child account this phone already knows stays a child.
+            user.displayName.isNullOrBlank() -> backend.getSessionInfo { r ->
+                val child = (r as? CallResult.Ok)?.value?.child
+                when {
+                    child != null -> resumeChild(user.uid, child)
+                    r !is CallResult.Ok && prefs.getBoolean(childKey(user.uid), false) ->
+                        ui = if (user.isEmailVerified) FamilyUi.NoFamily(message = UNREACHABLE, child = true) else FamilyUi.Unverified(user.email ?: "", child = true)
+                    else -> ui = FamilyUi.NeedsName()
+                }
+            }
             else -> {
                 pendingLink?.let { link ->
                     pendingLink = null
@@ -610,6 +735,30 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
+     * WP-A Slice 2: a child account. Unverified: the "Check your email to finish" screen. Verified with a membership
+     * awaiting verification: children.activate, then the family. Otherwise the family (or the child no-family screen).
+     */
+    private fun resumeChild(uid: String, child: ChildSelf) {
+        childAccount = child
+        prefs.edit { putBoolean(childKey(uid), true) }
+        val user = auth.currentUser ?: return resume()
+        when {
+            !user.isEmailVerified -> ui = FamilyUi.Unverified(user.email ?: "", child = true)
+            child.membership == "PENDING_VERIFICATION" -> {
+                ui = FamilyUi.NoFamily(busy = true, child = true)
+                backend.activateChild(UUID.randomUUID().toString()) { r ->
+                    when (r) {
+                        is CallResult.Ok -> resolveFamily(uid)
+                        CallResult.Unreachable -> ui = FamilyUi.NoFamily(message = UNREACHABLE, child = true)
+                        else -> ui = FamilyUi.NoFamily(child = true)
+                    }
+                }
+            }
+            else -> resolveFamily(uid)
+        }
+    }
+
+    /**
      * Opens the family this account used last (AC-6), else the first usable one. Offline, it opens
      * the last family from its encrypted saved copy. A saved family the server no longer lists is
      * still opened: the engine's session check confirms the loss of access and purges it.
@@ -620,19 +769,22 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
         backend.getSessionInfo { r ->
             when (r) {
                 is CallResult.Ok -> {
+                    childAccount = r.value.child
+                    if (r.value.child != null) prefs.edit { putBoolean(childKey(uid), true) }
                     val usable = r.value.families.filter { it.accessMode != "NONE" }
                     val pick = usable.firstOrNull { it.familyId == last } ?: usable.firstOrNull()
                     when {
                         last != null && usable.none { it.familyId == last } -> openFamily(uid, last, null, owner = false, usable)
                         pick != null -> openFamily(uid, pick.familyId, null, owner = pick.role == "OWNER", usable)
                         // BC-ELIG-01: conversion copy only from the server's status (D-Y4, CM-ELIG-05).
+                        r.value.child != null -> ui = FamilyUi.NoFamily(child = true)
                         else -> ui = FamilyUi.NoFamily(conversion = Conversion.showConversion(r.value.status))
                     }
                 }
                 else -> if (last != null) {
                     openFamily(uid, last, null, owner = prefs.getBoolean(ownerKey(uid), false), emptyList())
                 } else {
-                    ui = FamilyUi.NoFamily(message = "Can't reach the service. Try again.")
+                    ui = FamilyUi.NoFamily(message = "Can't reach the service. Try again.", child = prefs.getBoolean(childKey(uid), false))
                 }
             }
         }
@@ -713,7 +865,10 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
         val current = ui as? FamilyUi.InFamily ?: return
         ui = current.copy(page = page, message = null)
         when (page) {
-            FamilyPage.MEMBERS -> loadMembers()
+            FamilyPage.MEMBERS -> {
+                loadMembers()
+                if (current.isOwner) loadChildren()
+            }
             FamilyPage.INVITE -> if (current.invite == null) createInvite()
             else -> Unit
         }
@@ -745,6 +900,171 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
                     current.copy(busy = false, invite = r.value, message = null)
                 }
                 else -> current.copy(busy = false, message = "Couldn't create an invite: ${describe(r)}")
+            }
+        }
+    }
+
+    // ---- WP-A Slice 2: Invite your child and parental management (owner) ------------------------
+
+    fun loadChildren() {
+        backend.listChildren { r ->
+            val current = ui as? FamilyUi.InFamily ?: return@listChildren
+            if (r is CallResult.Ok) ui = current.copy(children = r.value)
+        }
+    }
+
+    fun showInviteChild() {
+        val current = ui as? FamilyUi.InFamily ?: return
+        ui = current.copy(page = FamilyPage.INVITE_CHILD, childCode = null, message = null)
+    }
+
+    /** The five approved inputs (name, email, age group, declaration, the consent step shown on the page). */
+    fun inviteChild(rawName: String, email: String, ageGroup: String?, declared: Boolean) {
+        val current = ui as? FamilyUi.InFamily ?: return
+        val fid = familyId ?: return
+        val name = rawName.trim()
+        if (!validDisplayName(name) || !ChildAccounts.validEmail(email) || ageGroup == null || !declared) {
+            ui = current.copy(message = ChildCopy.NEED_NAME_EMAIL_DECLARATION)
+            return
+        }
+        val key = listOf(name, email.trim().lowercase(), ageGroup).joinToString("|")
+        val opId = pendingChildInvite?.takeIf { it.first == key }?.second ?: UUID.randomUUID().toString()
+        pendingChildInvite = key to opId
+        ui = current.copy(busy = true, message = null, childCode = null)
+        backend.inviteChild(opId, fid, familyEpoch, name, email, ageGroup) { r ->
+            val now = ui as? FamilyUi.InFamily ?: return@inviteChild
+            when (r) {
+                is CallResult.Ok -> {
+                    pendingChildInvite = null
+                    ui = now.copy(busy = false, childCode = name to r.value)
+                    loadChildren()
+                }
+                is CallResult.Rejected ->
+                    ui = now.copy(busy = false, message = if (r.code == "CONSENT_METHOD_UNAVAILABLE") ChildCopy.UNAVAILABLE else "Couldn't invite $name: ${r.code}")
+                else -> ui = now.copy(busy = false, message = UNREACHABLE)
+            }
+        }
+    }
+
+    fun issueChildCode(child: ChildSummary) {
+        val current = ui as? FamilyUi.InFamily ?: return
+        val name = child.name ?: "your child"
+        ui = current.copy(busy = true, message = null)
+        backend.issueChildCode(UUID.randomUUID().toString(), child.childRef) { r ->
+            val now = ui as? FamilyUi.InFamily ?: return@issueChildCode
+            ui = when (r) {
+                is CallResult.Ok -> now.copy(busy = false, page = FamilyPage.INVITE_CHILD, childCode = name to r.value.copy(rejoin = child.awaitingRejoin))
+                is CallResult.Rejected -> now.copy(busy = false, message = "Couldn't get a new code: ${r.code}")
+                else -> now.copy(busy = false, message = UNREACHABLE)
+            }
+            loadChildren()
+        }
+    }
+
+    fun requestChildAction(child: ChildSummary, delete: Boolean) {
+        if (childPrompt?.busy == true) return
+        childPrompt = ChildActionPrompt(delete, child)
+    }
+
+    /** WP-A Slice 4: Invite again, confirmed with the guardian's password like removal and deletion. */
+    fun requestChildReinvite(child: ChildSummary) {
+        if (childPrompt?.busy == true) return
+        childPrompt = ChildActionPrompt(delete = false, child = child, reinvite = true)
+    }
+
+    fun cancelChildAction() {
+        if (childPrompt?.busy != true) childPrompt = null
+    }
+
+    /** The guardian re-enters their password (a fresh sign-in: both commands need one within 5 minutes). */
+    fun confirmChildAction(password: String) {
+        val prompt = childPrompt ?: return
+        if (prompt.busy) return
+        val user = auth.currentUser ?: return
+        val email = user.email
+        if (email.isNullOrBlank() || password.isEmpty()) {
+            childPrompt = prompt.copy(message = "Enter your password to confirm.")
+            return
+        }
+        childPrompt = prompt.copy(busy = true, message = null)
+        val name = prompt.child.name ?: "your child"
+        user.reauthenticate(EmailAuthProvider.getCredential(email, password)).addOnCompleteListener(mainExecutor) { t ->
+            if (!t.isSuccessful) {
+                childPrompt = prompt.copy(busy = false, message = authMessage(t.exception))
+                return@addOnCompleteListener
+            }
+            user.getIdToken(true).addOnCompleteListener(mainExecutor) {
+                val opId = UUID.randomUUID().toString()
+                val finish: (String?) -> Unit = { outcome ->
+                    childPrompt = null
+                    (ui as? FamilyUi.InFamily)?.let { ui = it.copy(message = outcome) }
+                    loadChildren()
+                    loadMembers(then = outcome)
+                }
+                if (prompt.reinvite) {
+                    val fid = familyId
+                    if (fid == null) {
+                        childPrompt = prompt.copy(busy = false, message = UNREACHABLE)
+                        return@addOnCompleteListener
+                    }
+                    backend.reinviteChild(opId, prompt.child.childRef, fid, familyEpoch) { r ->
+                        when (r) {
+                            is CallResult.Ok -> {
+                                childPrompt = null
+                                (ui as? FamilyUi.InFamily)?.let { ui = it.copy(busy = false, message = null, page = FamilyPage.INVITE_CHILD, childCode = name to r.value) }
+                                loadChildren()
+                            }
+                            is CallResult.Rejected ->
+                                childPrompt = prompt.copy(busy = false, message = if (r.code == "CONSENT_METHOD_UNAVAILABLE") ChildCopy.UNAVAILABLE else "Couldn't invite $name again: ${r.code}")
+                            else -> childPrompt = prompt.copy(busy = false, message = UNREACHABLE)
+                        }
+                    }
+                } else if (prompt.delete) {
+                    backend.deleteChild(opId, prompt.child.childRef) { r ->
+                        when (r) {
+                            is CallResult.Ok -> finish(if (r.value == "IN_PROGRESS") ChildCopy.deleting(name) else ChildCopy.deleted(name))
+                            is CallResult.Rejected -> childPrompt = prompt.copy(busy = false, message = "Couldn't delete the account: ${r.code}")
+                            else -> childPrompt = prompt.copy(busy = false, message = UNREACHABLE)
+                        }
+                    }
+                } else {
+                    backend.withdrawChild(opId, prompt.child.childRef) { r ->
+                        when (r) {
+                            is CallResult.Ok -> finish(ChildCopy.removed(name))
+                            is CallResult.Rejected -> childPrompt = prompt.copy(busy = false, message = "Couldn't remove access: ${r.code}")
+                            else -> childPrompt = prompt.copy(busy = false, message = UNREACHABLE)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** WP-A Slice 2: the share text for a child setup code (no link; the child types it in the app). */
+    fun childShareText(name: String, code: String, rejoin: Boolean = false): String =
+        if (rejoin) {
+            "$name, here's your Bailey's Cart setup code: ${InviteCodes.format(code)}. Sign in to your account, tap \"${ChildCopy.REJOIN_ENTRY}\" and enter it. It works once and expires in 48 hours."
+        } else {
+            "$name, here's your Bailey's Cart setup code: ${InviteCodes.format(code)}. Open the app, tap \"${ChildCopy.SETUP_ENTRY}\" and enter it with your email address. It works once and expires in 48 hours."
+        }
+
+    /**
+     * WP-A Slice 4: a child account in no family, signed in to its own account, enters the rejoin code from its
+     * guardian (children.rejoin). The server binds the code to this account only; nothing else changes.
+     */
+    fun rejoinFamily(rawCode: String) {
+        val uid = auth.currentUser?.uid ?: return
+        val code = ChildAccounts.normalizeCode(rawCode)
+        if (code == null) {
+            ui = FamilyUi.NoFamily(child = true, message = ChildCopy.SETUP_INVALID)
+            return
+        }
+        ui = FamilyUi.NoFamily(busy = true, child = true)
+        backend.rejoinChild(UUID.randomUUID().toString(), code) { r ->
+            when (r) {
+                is CallResult.Ok -> resolveFamily(uid)
+                is CallResult.Rejected -> ui = FamilyUi.NoFamily(child = true, message = ChildAccounts.redeemRefusal(r.code))
+                else -> ui = FamilyUi.NoFamily(child = true, message = UNREACHABLE)
             }
         }
     }
@@ -814,7 +1134,8 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
         }
         val name = families.firstOrNull { it.familyId == fid }?.displayName
         trialAcknowledged = acks.acknowledged(uid, fid)
-        ui = FamilyUi.InFamily(EngineScreen.Opening, owner, familyName = name, families = families)
+        val child = childAccount != null || prefs.getBoolean(childKey(uid), false)
+        ui = FamilyUi.InFamily(EngineScreen.Opening, owner, familyName = name, families = families, isChild = child)
         val e = FamilySyncEngine(
             uid = uid,
             familyId = fid,
@@ -964,6 +1285,12 @@ class FamilyViewModel(application: Application) : AndroidViewModel(application) 
         fun lastFamilyKey(uid: String) = "lastFamily:" + EncryptedFamilyStore.accountPrefsKey(uid)
 
         fun ownerKey(uid: String) = "owner:" + EncryptedFamilyStore.accountPrefsKey(uid)
+
+        /** WP-A Slice 2: this account is a child account (keeps the restrictions offline). */
+        fun childKey(uid: String) = "child:" + EncryptedFamilyStore.accountPrefsKey(uid)
+
+        /** WP-A Slice 2: this device saw an under-18 answer; "Join your family!" replaces the create form (RD-7). */
+        const val AGE_REFUSED_KEY = "ageScreenRefused"
 
         /** Every family store this account opened on this device: all are purged at sign-out (D11-3). */
         fun familiesKey(uid: String) = "families:" + EncryptedFamilyStore.accountPrefsKey(uid)

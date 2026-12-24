@@ -55,3 +55,13 @@ proofpoints_in_wp_d:
   - PL-PP-WP03-124 (partial)
   - PL-PP-WP03-125 (partial)
   - PL-PP-WP03-126 (partial)
+scope_note_wp_a: "WP-A legal pages (PL CM-WPA-LEGAL-01, 2026-12-21; register v1.43): terms.html added; privacy.html and delete-account.html reconciled with the implemented behaviour; the PL-approved contact address support@baileyscart.com; check-hosting.mjs pins the terms page, cross-links and trial and audience disclosures. Proposed text pending PL approval and legal review; local evidence; FORGE and GAI pending; not served."
+proofpoints_in_wp_a:
+  - PL-PP-WP03-134 (partial)
+scope_note_wp_a_family_s4: "WP-A family participation Slice 4: seven child-account retention categories built and all OFF (CHILD_RETENTION_POLICY, FORGE-pinned); account deletions only through the durable deletion record. Local evidence; FORGE and GAI pending."
+proofpoints_in_wp_a_family_s4:
+  - PL-PP-WP03-149 (partial)
+scope_note_wp_a_family_s5: "WP-A family participation Slice 5 (CM-WPA-SLICE5-IMPL-01, PL authorization 2026-12-23): MR-RT-1 starvation-free, bounded, interruption-safe selection for all seven child retention categories (all still OFF), cursor privacy on account deletion and verify V5q. Local evidence; FORGE and GAI pending."
+proofpoints_in_wp_a_family_s5:
+  - PL-PP-WP03-151 (partial)
+  - PL-PP-WP03-152 (partial)

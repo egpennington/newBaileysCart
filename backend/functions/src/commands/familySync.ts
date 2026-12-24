@@ -42,6 +42,7 @@ import { familyLifecycleFrom } from "../persistence/lifecycleStore.js";
 import type { FamilyLifecycle } from "../persistence/lifecycleStore.js";
 import { paths } from "../persistence/paths.js";
 import { assertAccountNotDeleted } from "../persistence/accountDeletion.js";
+import { assertNotChildInTx } from "../persistence/childRecords.js";
 import type { Actor } from "./familiesCreate.js";
 import { MAX_TRANSACTION_ATTEMPTS } from "./lifecycleCommon.js";
 
@@ -93,7 +94,7 @@ export function idempotencyRecord(actor: Actor, command: string, opId: string, h
   };
 }
 
-interface MemberGateProceed {
+export interface MemberGateProceed {
   readonly kind: "PROCEED";
   readonly family: FamilyLifecycle;
   readonly member: DocumentSnapshot;
@@ -102,10 +103,10 @@ interface MemberGateProceed {
   readonly extra: DocumentSnapshot[];
 }
 
-type MemberGate<T> = { readonly kind: "REPLAY"; readonly response: SuccessEnvelope<T> } | MemberGateProceed;
+export type MemberGate<T> = { readonly kind: "REPLAY"; readonly response: SuccessEnvelope<T> } | MemberGateProceed;
 
 /** Steps 4-7 inside the caller's transaction. `extra` documents are read in the same getAll. */
-async function gateMemberMutation<T>(
+export async function gateMemberMutation<T>(
   db: Firestore,
   tx: Transaction,
   actor: Actor,
@@ -446,6 +447,7 @@ export function invitesAcceptHandler(deps: SyncDeps) {
       async (tx) => {
         attempt += 1;
         await assertAccountNotDeleted(tx, db, actor.uid); // R2: no new data for an account being deleted
+        await assertNotChildInTx(tx, db, actor.uid); // WP-A S1: children join only through children.redeem
         const [idem, invite] = await tx.getAll(idemRef, inviteRef);
         if (idem?.exists) {
           if (idem.get("command") !== command || idem.get("requestHash") !== hash) throw new DomainError("IDEMPOTENCY_KEY_REUSED");

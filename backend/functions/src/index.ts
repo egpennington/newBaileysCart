@@ -29,7 +29,30 @@ import { HOSTED_REGION } from "./hostedProject.js";
 import { runDeletionTick, runLifecycleTick } from "./workers/scheduledWork.js";
 import type { BillingProvider } from "./billing/provider.js";
 import { selectBillingProvider } from "./billing/selectProvider.js";
-import { runCallable } from "./callable/adapter.js";
+import { runCallable, runPublicCallable } from "./callable/adapter.js";
+import { accountRegisterHandler } from "./commands/accountRegister.js";
+import {
+  childrenActivateHandler,
+  childrenDeleteHandler,
+  childrenInviteHandler,
+  childrenIssueCodeHandler,
+  childrenListHandler,
+  childrenRedeemHandler,
+  childrenWithdrawHandler,
+} from "./commands/children.js";
+import {
+  accountConfirmAdultHandler,
+  accountRequestAdulthoodHandler,
+  childrenObjectAdulthoodHandler,
+  childrenReinviteHandler,
+  childrenRejoinHandler,
+  childrenReleaseHandler,
+  childrenSetAgeGroupHandler,
+} from "./commands/childLifecycle.js";
+import { childrenExportHandler, childrenGetHandler, childrenRequestSupportExportHandler } from "./commands/childAccess.js";
+import type { ChildrenDeps } from "./commands/children.js";
+import { DEMO_EMULATOR_SYNTHETIC_CONSENT, NO_CONSENT_METHODS, firebaseServerAuthPort } from "./persistence/childRecords.js";
+import { CHILD_EMAIL_KEYRING_CONFIG, childEmailKeyRingFromSecrets, emulatorChildEmailKeyRing } from "./eligibility/childEmailKeys.js";
 import { callableOptions } from "./callable/appCheck.js";
 import { accountGetSessionHandler } from "./commands/accountGetSession.js";
 import { accountSetProfileHandler } from "./commands/accountSetProfile.js";
@@ -177,3 +200,53 @@ export const scheduledDeletionWork = onSchedule({ ...SCHEDULE_OPTIONS, schedule:
 export const scheduledLifecycleWork = onSchedule({ ...SCHEDULE_OPTIONS, schedule: "every 60 minutes" }, async () => {
   await runLifecycleTick({ db, clock: systemClock, provider });
 });
+
+// WP-A family participation Slice 1 (spec r3; PL CM-WPA-FAMILY-IMPL-01). Every account is created by the
+// server: account.register (adults, neutral age screen) and children.redeem (a consent-bound setup code).
+// Both are UNAUTHENTICATED callables with App Check enforced. The keyed child-email hash uses the DEDICATED
+// CHILD_EMAIL_HMAC_K1 key (CM-WPA-SLICE1-REVIEW-01 D1), bound only to the three functions below
+// (CHILD_CALLABLE); in the demo emulator a deterministic test key replaces Secret Manager. The hosted
+// secret is NOT created by this change (provisioning: eligibility/childEmailKeys.ts).
+// NO CONSENT METHOD IS ENABLED outside the demo emulator (NO_CONSENT_METHODS, FORGE-pinned): children.invite
+// refuses with CONSENT_METHOD_UNAVAILABLE and writes nothing until counsel approves a method. Only the demo
+// emulator (Functions emulator + demo- project) uses DEMO_EMULATOR_SYNTHETIC_CONSENT, for local journeys.
+export const CHILD_EMAIL_SECRETS = CHILD_EMAIL_KEYRING_CONFIG.keys.map((k) => defineSecret(k.secret));
+const CHILD_CALLABLE = DEMO_EMULATOR ? CALLABLE : { ...CALLABLE, secrets: CHILD_EMAIL_SECRETS };
+const childEmailKeys = () =>
+  DEMO_EMULATOR
+    ? emulatorChildEmailKeyRing(process.env["GCLOUD_PROJECT"] ?? "")
+    : childEmailKeyRingFromSecrets((name) => CHILD_EMAIL_SECRETS.find((s) => s.name === name)?.value() ?? "");
+const serverAuth = firebaseServerAuthPort(getAuth());
+const childrenDeps: ChildrenDeps = {
+  db,
+  clock: systemClock,
+  // Slice 2: the demo emulator (local journeys only) uses the synthetic policy; every other runtime, none.
+  consent: DEMO_EMULATOR ? DEMO_EMULATOR_SYNTHETIC_CONSENT : NO_CONSENT_METHODS,
+  childEmailKeys,
+  auth: serverAuth,
+  deletion: { provider, auth: authPort },
+};
+const register = accountRegisterHandler({ db, clock: systemClock, auth: serverAuth, childEmailKeys });
+export const accountRegister = onCall(CHILD_CALLABLE, (request) => runPublicCallable("account.register", request, register));
+export const childrenRedeem = onCall(CHILD_CALLABLE, (request) => runPublicCallable("children.redeem", request, childrenRedeemHandler(childrenDeps)));
+export const childrenInvite = onCall(CHILD_CALLABLE, (request) => runCallable("children.invite", request, childrenInviteHandler(childrenDeps)));
+export const childrenIssueCode = onCall(CALLABLE, (request) => runCallable("children.issueCode", request, childrenIssueCodeHandler(childrenDeps)));
+export const childrenActivate = onCall(CALLABLE, (request) => runCallable("children.activate", request, childrenActivateHandler(childrenDeps)));
+export const childrenList = onCall(CALLABLE, (request) => runCallable("children.list", request, childrenListHandler(childrenDeps)));
+export const childrenWithdraw = onCall(CALLABLE, (request) => runCallable("children.withdraw", request, childrenWithdrawHandler(childrenDeps)));
+export const childrenDelete = onCall(CALLABLE, (request) => runCallable("children.delete", request, childrenDeleteHandler(childrenDeps)));
+
+// WP-A family participation Slice 4 (spec r7 §11). childrenDeps carries NO `features`: production values only
+// (PRODUCTION_CHILD_FEATURES, all off; FORGE-pinned). Re-invitation needs an enabled consent method, so with
+// NO_CONSENT_METHODS it refuses in production; parental access and both adulthood paths refuse while their
+// flag is off. children.reinvite binds by uid (no email hash), so it needs no child-email secret.
+export const childrenReinvite = onCall(CALLABLE, (request) => runCallable("children.reinvite", request, childrenReinviteHandler(childrenDeps)));
+export const childrenRejoin = onCall(CALLABLE, (request) => runCallable("children.rejoin", request, childrenRejoinHandler(childrenDeps)));
+export const childrenSetAgeGroup = onCall(CALLABLE, (request) => runCallable("children.setAgeGroup", request, childrenSetAgeGroupHandler(childrenDeps)));
+export const childrenGet = onCall(CALLABLE, (request) => runCallable("children.get", request, childrenGetHandler(childrenDeps)));
+export const childrenExport = onCall(CALLABLE, (request) => runCallable("children.export", request, childrenExportHandler(childrenDeps)));
+export const childrenRequestSupportExport = onCall(CALLABLE, (request) => runCallable("children.requestSupportExport", request, childrenRequestSupportExportHandler(childrenDeps)));
+export const childrenRelease = onCall(CALLABLE, (request) => runCallable("children.release", request, childrenReleaseHandler(childrenDeps)));
+export const childrenObjectAdulthood = onCall(CALLABLE, (request) => runCallable("children.objectAdulthood", request, childrenObjectAdulthoodHandler(childrenDeps)));
+export const accountConfirmAdult = onCall(CALLABLE, (request) => runCallable("account.confirmAdult", request, accountConfirmAdultHandler(childrenDeps)));
+export const accountRequestAdulthood = onCall(CALLABLE, (request) => runCallable("account.requestAdulthood", request, accountRequestAdulthoodHandler(childrenDeps)));

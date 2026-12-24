@@ -1,0 +1,29 @@
+# New in WP-A family participation Slice 1 (spec r3; PL CM-WPA-FAMILY-IMPL-01, 2026-12-22; register v1.44).
+id: PL-PP-WP03-135
+name: "Server-controlled registration: account.register creates every adult account after the neutral UTC-12 age screen; under 18 stores nothing; an existing email gets the same answer (TB1-OBS-01 stays OPEN at the Firebase layer)"
+feature: "backend/functions/src/commands/accountRegister.ts, domain/ageScreen.ts, persistence/childRecords.ts (rate limits)"
+suite: PS-ACCESS-ISOLATION
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "WP-A family participation Slice 1 (backend foundations; local emulators; nothing deployed)"
+slice_coverage: "PARTIAL. Local D1/D2 with negative controls; FORGE and GAI pending; legal-dependent behaviour not finalized; no hosted change"
+preconditions:
+  - "develop@ec279e5 + the local WP-A candidate on feature/wp-a-legal-pages (not committed)"
+steps:
+  - "D1 unit wpaFamily.test.ts: ageVerdict boundaries (today/tomorrow/yesterday at UTC-12, UTC vs UTC-12, 29 February, future, 120 years, malformed); validation never echoes the date of birth or password"
+  - "D2 emulator wpaFamily.test.ts: adult registration (only ageBand + attestedAt; no date of birth, password or plaintext email stored); under-18 refusal with a byte-identical database; implausible date; existing email (same response, account untouched); rate limit"
+  - "Negative controls NC-396, NC-397, NC-398, NC-399, NC-400, NC-418"
+  - "Supporting: FORGE wp-a-family.test.mjs (dateOfBirth and password source scan; unauthenticated callables exactly account.register and children.redeem)"
+  - "r5 reconciliation (CM-WPA-SLICE1-REVIEW-01): D1 dedicated CHILD_EMAIL_HMAC_K1 key (local test key; hosted secret not created); D7 identical envelope for an existing and a new email; D8 interrupted registration leaves only an inert, non-personal document and a retry gives one account. Negative controls NC-426, NC-429 (plus NC-396 to NC-400, NC-418 rerun in batch r2)"
+expected:
+  - "Every check passes; each negative control is caught through its own test and mutation-specific assertion, its file restored and confirmed by SHA-256, with the full log kept"
+evidence:
+  - "C:/dev/wp-a-evidence/slice1/"
+depths:
+  D1: "PASS (local): unit wpaFamily 17/17 (logs/unit-wpa-attempt1.log)"
+  D2: "PASS (local): emulator wpaFamily 30/30 after the r5 reconciliation (logs/emu-wpa-r3-attempt1.log; earlier 20/20 and 25/25 runs kept); full emulator regression 694/694 (logs/emu-full-r2-attempt1.log); full emulator regression 694/694 after r5 (logs/emu-full-r2-attempt1.log; 684/684 before)"
+  D3: "NOT_RUN: the Android sign-up form still calls client sign-up until Slice 2; hosted 'Enable create (sign-up)' OFF is a deployment step (TB-1 PASS on a temporary project only)"
+  D4: "NOT_RUN: GAI review pending"
+status: "PARTIAL: local D1/D2 and supporting FORGE structural evidence only; FULL FORGE, GAI D4, hosted and physical-device verification NOT_RUN; nothing committed or deployed"

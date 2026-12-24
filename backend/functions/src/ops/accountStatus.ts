@@ -26,6 +26,13 @@ export type CheckId =
   | "V1" | "V2a" | "V2b" | "V3a" | "V3b" | "V3c" | "V3d"
   | "V4a" | "V4b" | "V4c" | "V4d" | "V4e" | "V4g"
   | "V5a" | "V5b" | "V5c" | "V5d" | "V5e" | "V5f" | "V5g" | "V5h" | "V5i" | "V5j"
+  // WP-A family participation Slice 1 (spec r3 §3.8): consent and setup-code records naming the subject.
+  | "V5k" | "V5l" | "V5m" | "V5n" | "V5o"
+  // WP-A Slice 4 (criterion 41): child accounts' users documents naming the subject as guardian.
+  | "V5p"
+  // WP-A Slice 5 (MR-RT-1): a child retention cursor naming the subject.
+  | "V5q"
+  | "V5r"
   | "V6a" | "V6b" | "V6c" | "V6d" | "V6e";
 
 export interface Tag {
@@ -250,7 +257,7 @@ export class CoverageError extends Error {
   }
 }
 
-const G_CHECKS: readonly CheckId[] = ["V1", "V2a", "V2b", "V3a", "V3b", "V3c", "V3d", "V4e", "V4g", "V5a", "V5b", "V5c", "V5d", "V5e", "V5f", "V5g", "V5h", "V5i", "V5j"];
+const G_CHECKS: readonly CheckId[] = ["V1", "V2a", "V2b", "V3a", "V3b", "V3c", "V3d", "V4e", "V4g", "V5a", "V5b", "V5c", "V5d", "V5e", "V5f", "V5g", "V5h", "V5i", "V5j", "V5k", "V5l", "V5m", "V5n", "V5o", "V5p", "V5q", "V5r"];
 const F_CHECKS: readonly CheckId[] = ["V4a", "V4b", "V4c", "V4d"];
 const O_CHECKS: readonly CheckId[] = ["V6a", "V6b", "V6c", "V6d", "V6e"];
 const REVIEW_CHECKS: ReadonlySet<CheckId> = new Set(["V2b", "V6a", "V5i", "V6d"]);
@@ -517,6 +524,16 @@ export async function verifySubject(rawPort: ReadPort, input: VerifyInput): Prom
   put("V5i", G, iBind ? "REVIEW" : "PASS", iBind ? "BILLING_BINDING_PRESENT" : "BILLING_BINDING_ABSENT");
   const j = await anyQ("V5j", "reservationCases", "ownerUid");
   put("V5j", G, j ? (anyPurgePending ? "PENDING" : "FAIL") : "PASS", j ? (anyPurgePending ? "PURGE_PENDING" : "RESERVATION_CASE_RESIDUE") : "RESERVATION_CASE_ABSENT");
+  // WP-A Slice 1: the cleanup scrubs these in deleteAccountData (scrubChildRecords); any residue FAILs.
+  put("V5k", G, (await anyQ("V5k", "consents", "guardianUid")) ? "FAIL" : "PASS", "CONSENT_GUARDIAN_FIELD");
+  put("V5l", G, (await anyQ("V5l", "consents", "childUid")) ? "FAIL" : "PASS", "CONSENT_CHILD_FIELD");
+  put("V5m", G, (await anyQ("V5m", "childSetupCodes", "guardianUid")) ? "FAIL" : "PASS", "SETUP_CODE_GUARDIAN_FIELD");
+  put("V5n", G, (await anyQ("V5n", "childSetupCodes", "childUid")) ? "FAIL" : "PASS", "SETUP_CODE_CHILD_FIELD");
+  put("V5o", G, (await anyQ("V5o", "childSetupCodes", "claim.uid")) ? "FAIL" : "PASS", "SETUP_CODE_CLAIM_FIELD");
+  put("V5p", G, (await anyQ("V5p", "users", "guardianUid")) ? "FAIL" : "PASS", "CHILD_GUARDIAN_FIELD");
+  put("V5q", G, (await anyQ("V5q", "childRetentionCursors", "afterId")) ? "FAIL" : "PASS", "RETENTION_CURSOR_FIELD");
+  // WP-A Slice 5 (CM-S5-04): a guardian's support export request naming the account as the child.
+  put("V5r", G, (await anyQ("V5r", "users", "supportExportRequest.childUid")) ? "FAIL" : "PASS", "SUPPORT_REQUEST_CHILD_FIELD");
 
   // Execution accounting before any classification
   validateCoverage(expected, results, port.log, ownedFacts);

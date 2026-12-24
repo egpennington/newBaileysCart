@@ -107,10 +107,12 @@ describe("function deployment options (NC-171 detector)", () => {
 
   test("every callable still uses the App Check options (R1a)", () => {
     const calls = src.match(/onCall\(([A-Z_]+),/g) ?? [];
-    assert.equal(calls.length, 20, "19 callables at R4a + account.confirmEmail (BC-ELIG-01)");
+    assert.equal(calls.length, 38, "19 callables at R4a + account.confirmEmail (BC-ELIG-01) + 8 WP-A Slice 1 (account.register, children.*) + 9 WP-A Slice 4 + children.requestSupportExport (WP-A Slice 5, CM-S5-02)");
     // BC-ELIG-01: the eligibility callables use ELIG_CALLABLE = CALLABLE plus their key secrets.
-    assert.ok(calls.every((c) => c === "onCall(CALLABLE," || c === "onCall(ELIG_CALLABLE,"), JSON.stringify(calls));
+    // WP-A Slice 1 D1: CHILD_CALLABLE = CALLABLE plus the dedicated child-email key secret.
+    assert.ok(calls.every((c) => c === "onCall(CALLABLE," || c === "onCall(ELIG_CALLABLE," || c === "onCall(CHILD_CALLABLE,"), JSON.stringify(calls));
     assert.match(src, /const ELIG_CALLABLE = DEMO_EMULATOR \? CALLABLE : \{ \.\.\.CALLABLE, secrets: ELIGIBILITY_SECRETS \};/);
+    assert.match(src, /const CHILD_CALLABLE = DEMO_EMULATOR \? CALLABLE : \{ \.\.\.CALLABLE, secrets: CHILD_EMAIL_SECRETS \};/);
     assert.equal((src.match(/onCall\(/g) ?? []).length, calls.length);
   });
 });

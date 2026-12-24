@@ -93,7 +93,47 @@ data class AccountStatus(val trialEligible: Boolean, val reason: String, val end
  * `account.getSession` in full: the families plus the account status (null if the server sent none).
  * WP-B: [serverTimeMillis] is the reply envelope's `serverTime` (null when unknown), for the owner's estimate.
  */
-data class SessionInfo(val families: List<SessionFamily>, val status: AccountStatus?, val serverTimeMillis: Long? = null)
+data class SessionInfo(
+    val families: List<SessionFamily>,
+    val status: AccountStatus?,
+    val serverTimeMillis: Long? = null,
+    /** WP-A Slice 2: non-null only for a child account (account.getSession `child`). */
+    val child: ChildSelf? = null,
+)
+
+/**
+ * WP-A Slice 2: server-controlled registration and child accounts. [register] and [redeemChild] are
+ * UNAUTHENTICATED calls (nobody is signed in yet), still App Check attested; the rest need a signed-in user.
+ * Every default is Unreachable, so test fakes only implement what they use.
+ */
+interface ChildBackend {
+    /** account.register: Ok whether the email was new or already had an account (same answer, TB1-OBS-01). */
+    fun register(opId: String, dateOfBirth: String, email: String, password: String, done: (CallResult<Unit>) -> Unit) = done(CallResult.Unreachable)
+
+    fun redeemChild(opId: String, code: String, email: String, password: String, done: (CallResult<Unit>) -> Unit) = done(CallResult.Unreachable)
+
+    fun activateChild(opId: String, done: (CallResult<FamilyRef>) -> Unit) = done(CallResult.Unreachable)
+
+    fun inviteChild(opId: String, familyId: String, familyEpoch: Long, name: String, email: String, ageGroup: String, done: (CallResult<ChildCodeIssued>) -> Unit) =
+        done(CallResult.Unreachable)
+
+    fun issueChildCode(opId: String, childRef: String, done: (CallResult<ChildCodeIssued>) -> Unit) = done(CallResult.Unreachable)
+
+    fun listChildren(done: (CallResult<List<ChildSummary>>) -> Unit) = done(CallResult.Unreachable)
+
+    /** Needs a sign-in within the last 5 minutes. */
+    fun withdrawChild(opId: String, childRef: String, done: (CallResult<Unit>) -> Unit) = done(CallResult.Unreachable)
+
+    /** Needs a sign-in within the last 5 minutes. Ok carries COMPLETED, IN_PROGRESS or NO_ACCOUNT. */
+    fun deleteChild(opId: String, childRef: String, done: (CallResult<String>) -> Unit) = done(CallResult.Unreachable)
+
+    /** Slice 4, guardian: a new consent for the same existing account. Needs a sign-in within the last 5 minutes. */
+    fun reinviteChild(opId: String, childRef: String, familyId: String, familyEpoch: Long, done: (CallResult<ChildCodeIssued>) -> Unit) =
+        done(CallResult.Unreachable)
+
+    /** Slice 4, the child signed in to their own account: join with the rejoin code. */
+    fun rejoinChild(opId: String, code: String, done: (CallResult<FamilyRef>) -> Unit) = done(CallResult.Unreachable)
+}
 
 interface AccountBackend {
     fun leaveFamily(opId: String, familyId: String, familyEpoch: Long, done: (CallResult<Unit>) -> Unit)

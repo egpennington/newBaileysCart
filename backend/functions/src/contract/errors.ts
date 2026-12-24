@@ -55,7 +55,22 @@ export type DomainErrorCode =
   // BC-ELIG-01 (A3-PLAY ELIG amendment): an ineligible create while billing is not offered.
   | "SUBSCRIPTION_REQUIRED"
   // BC-ELIG-03 (D-ELIG-3): invites.accept into a family whose access mode is READ_ONLY.
-  | "INVITE_FAMILY_READ_ONLY";
+  | "INVITE_FAMILY_READ_ONLY"
+  // WP-A family participation Slice 1 (spec r3).
+  | "AGE_REQUIREMENT_NOT_MET"
+  | "CHILD_ACCOUNT_RESTRICTED"
+  | "CONSENT_METHOD_UNAVAILABLE"
+  | "SETUP_CODE_INVALID"
+  | "CHILD_NOT_FOUND"
+  | "CONSENT_NOT_GRANTED"
+  // WP-A family participation Slice 4 (spec r7 §11).
+  | "PARENTAL_ACCESS_UNAVAILABLE"
+  | "ADULTHOOD_RELEASE_UNAVAILABLE"
+  | "RELEASE_REFUSED"
+  | "AGE_GROUP_CHANGE_REFUSED"
+  | "AGE_GROUP_CHANGE_UNAVAILABLE"
+  // WP-A Slice 5 reconciliation (CM-S5-02).
+  | "SUPPORT_EXPORT_UNAVAILABLE";
 
 interface ErrorSpec {
   readonly canonical: FunctionsErrorCode;
@@ -160,6 +175,34 @@ export const ERROR_SPECS: Readonly<Record<DomainErrorCode, ErrorSpec>> = {
   SUBSCRIPTION_REQUIRED: { canonical: "failed-precondition", retryable: false, message: "A subscription is required." },
   // BC-ELIG-03 §6: a valid invite into a READ_ONLY family. Nothing is written; details stay empty.
   INVITE_FAMILY_READ_ONLY: { canonical: "failed-precondition", retryable: false, message: "Family is read-only." },
+
+  // --- WP-A family participation Slice 1 (spec r3). Transport mappings are CODI proposals for GAI D4. ---
+  // account.register: the neutral age screen found the person under 18. Nothing was stored.
+  AGE_REQUIREMENT_NOT_MET: { canonical: "failed-precondition", retryable: false, message: "Ask your parent to invite you." },
+  // A child account may not run this command (families.create, invites.accept, members.leave, ...).
+  CHILD_ACCOUNT_RESTRICTED: { canonical: "permission-denied", retryable: false, message: "Not available for this account." },
+  // children.invite: no consent method approved for this age group is enabled (fail closed; legal L-1/L-6).
+  CONSENT_METHOD_UNAVAILABLE: { canonical: "failed-precondition", retryable: false, message: "Child accounts are not available yet." },
+  // children.redeem: one answer for every failure (unknown, expired, locked, wrong email, conflict, lease).
+  SETUP_CODE_INVALID: { canonical: "not-found", retryable: false, message: "This code can't be used." },
+  // Guardian commands: the childRef names no child of this guardian.
+  CHILD_NOT_FOUND: { canonical: "not-found", retryable: false, message: "Child not found." },
+  // children.issueCode: the consent is not (or no longer) GRANTED; a pending one may still be verified.
+  CONSENT_NOT_GRANTED: { canonical: "failed-precondition", retryable: false, message: "Consent is not granted." },
+
+  // --- WP-A Slice 4 (spec r7 §11). Legally dependent features answer with a fixed code while disabled. ---
+  // children.get / children.export while PARENTAL_ACCESS_ENABLED is false (legal L-10). Nothing is read or written.
+  PARENTAL_ACCESS_UNAVAILABLE: { canonical: "failed-precondition", retryable: false, message: "Not available yet." },
+  // children.requestSupportExport while PARENTAL_EXPORT_SUPPORT_ENABLED is false (legal L-10; CM-S5-02). Nothing is read or written.
+  SUPPORT_EXPORT_UNAVAILABLE: { canonical: "failed-precondition", retryable: false, message: "Not available yet." },
+  // The adulthood release paths while their flag is false (legal L-11). Nothing is read or written.
+  ADULTHOOD_RELEASE_UNAVAILABLE: { canonical: "failed-precondition", retryable: false, message: "Not available yet." },
+  // One answer for every refused release (no guardian step, under 18, wrong age group, 5-year guard).
+  RELEASE_REFUSED: { canonical: "failed-precondition", retryable: false, message: "This can't be completed." },
+  // children.setAgeGroup: only 11-12 to 13-17, on a child of this guardian.
+  AGE_GROUP_CHANGE_REFUSED: { canonical: "failed-precondition", retryable: false, message: "This can't be changed." },
+  // children.setAgeGroup while AGE_GROUP_CHANGE_ENABLED is false (CM-S4-01). Nothing is read or written.
+  AGE_GROUP_CHANGE_UNAVAILABLE: { canonical: "failed-precondition", retryable: false, message: "Not available yet." },
 };
 
 export class DomainError extends Error {
