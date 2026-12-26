@@ -23,6 +23,7 @@ import { toRfc3339 } from "../domain/clock.js";
 import { idempotencyKey, requestHash } from "../persistence/idempotency.js";
 import { familyLifecycleFrom } from "../persistence/lifecycleStore.js";
 import { paths } from "../persistence/paths.js";
+import { assertNotChildInTx } from "../persistence/childRecords.js";
 import type { Actor } from "./familiesCreate.js";
 import type { SyncDeps } from "./familySync.js";
 import { idempotencyRecord } from "./familySync.js";
@@ -45,6 +46,7 @@ export function membersLeaveHandler(deps: SyncDeps) {
 
     return db.runTransaction(
       async (tx) => {
+        await assertNotChildInTx(tx, db, actor.uid); // WP-A S1: a child leaves only through the guardian
         const [idem, familySnap, member, edge] = await tx.getAll(idemRef, db.doc(paths.family(request.familyId)), memberRef, edgeRef);
         if (idem?.exists) {
           if (idem.get("command") !== command || idem.get("requestHash") !== hash) throw new DomainError("IDEMPOTENCY_KEY_REUSED");

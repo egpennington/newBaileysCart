@@ -27,7 +27,7 @@ import java.util.concurrent.Executor
  * result is Unreachable (no server decision, bounded retry).
  * Every callback is delivered on [callbacks]; network I/O runs on [FamilySyncRuntime.io].
  */
-class CallableBackend(context: Context, private val callbacks: Executor) : FamilyBackend, AccountBackend {
+class CallableBackend(context: Context, private val callbacks: Executor) : FamilyBackend, AccountBackend, ChildBackend {
     private val app: FirebaseApp = FamilyFirebase.app(context)
     private val env: FamilyEnvironment = FamilyFirebase.environment
     private val auth = FirebaseAuth.getInstance(app)
@@ -40,6 +40,78 @@ class CallableBackend(context: Context, private val callbacks: Executor) : Famil
             // WP-B: the envelope's serverTime, for the owner's skew-corrected trial estimate.
             parseSession(data).copy(serverTimeMillis = serverTime?.let(::instantMillis))
         }
+
+    // ---- WP-A Slice 2: server registration and child accounts ----------------------------------
+
+    override fun register(opId: String, dateOfBirth: String, email: String, password: String, done: (CallResult<Unit>) -> Unit) =
+        callPublic(
+            "accountRegister",
+            mapOf("apiVersion" to API_VERSION, "opId" to opId, "dateOfBirth" to dateOfBirth, "email" to email.trim(), "password" to password),
+            done,
+        ) { }
+
+    override fun redeemChild(opId: String, code: String, email: String, password: String, done: (CallResult<Unit>) -> Unit) =
+        callPublic(
+            "childrenRedeem",
+            mapOf("apiVersion" to API_VERSION, "opId" to opId, "code" to code, "email" to email.trim(), "password" to password),
+            done,
+        ) { }
+
+    override fun activateChild(opId: String, done: (CallResult<FamilyRef>) -> Unit) =
+        call("childrenActivate", mapOf("apiVersion" to API_VERSION, "opId" to opId), done) { data -> familyRef(data) }
+
+    override fun inviteChild(opId: String, familyId: String, familyEpoch: Long, name: String, email: String, ageGroup: String, done: (CallResult<ChildCodeIssued>) -> Unit) =
+        call(
+            "childrenInvite",
+            mapOf(
+                "apiVersion" to API_VERSION, "opId" to opId, "familyId" to familyId, "familyEpoch" to familyEpoch,
+                "childName" to name, "email" to email.trim(), "ageGroup" to ageGroup, "guardianDeclaration" to true,
+            ),
+            done,
+        ) { data -> ChildAccounts.parseCode(data, ::instantMillis) ?: throw IllegalStateException("bad reply") }
+
+    override fun issueChildCode(opId: String, childRef: String, done: (CallResult<ChildCodeIssued>) -> Unit) =
+        call("childrenIssueCode", mapOf("apiVersion" to API_VERSION, "opId" to opId, "childRef" to childRef), done) { data ->
+            ChildAccounts.parseCode(data, ::instantMillis) ?: throw IllegalStateException("bad reply")
+        }
+
+    override fun listChildren(done: (CallResult<List<ChildSummary>>) -> Unit) =
+        call("childrenList", mapOf("apiVersion" to API_VERSION), done) { data -> ChildAccounts.parseChildren(data) }
+
+    override fun withdrawChild(opId: String, childRef: String, done: (CallResult<Unit>) -> Unit) =
+        call("childrenWithdraw", mapOf("apiVersion" to API_VERSION, "opId" to opId, "childRef" to childRef), done) { }
+
+    override fun reinviteChild(opId: String, childRef: String, familyId: String, familyEpoch: Long, done: (CallResult<ChildCodeIssued>) -> Unit) =
+        call(
+            "childrenReinvite",
+            mapOf("apiVersion" to API_VERSION, "opId" to opId, "childRef" to childRef, "familyId" to familyId, "familyEpoch" to familyEpoch),
+            done,
+        ) { data -> ChildAccounts.parseCode(data, ::instantMillis)?.copy(rejoin = true) ?: throw IllegalStateException("bad reply") }
+
+    override fun rejoinChild(opId: String, code: String, done: (CallResult<FamilyRef>) -> Unit) =
+        call("childrenRejoin", mapOf("apiVersion" to API_VERSION, "opId" to opId, "code" to code), done) { data -> familyRef(data) }
+
+    override fun deleteChild(opId: String, childRef: String, done: (CallResult<String>) -> Unit) =
+        call("childrenDelete", mapOf("apiVersion" to API_VERSION, "opId" to opId, "childRef" to childRef), done) { data ->
+            data["deletion"] as? String ?: "NO_ACCOUNT"
+        }
+
+    /**
+     * WP-A Slice 2: a callable for which nobody is signed in yet (account.register, children.redeem). No ID
+     * token is sent; App Check is still required where the build requires it (never an unattested call).
+     */
+    private fun <T> callPublic(name: String, body: Map<String, Any>, done: (CallResult<T>) -> Unit, parse: (Map<*, *>) -> T) {
+        FamilySyncRuntime.io.execute {
+            env.appCheckToken(app, FamilySyncRuntime.io) { appCheck ->
+                val result: CallResult<T> = if (env.appCheckRequired && appCheck == null) {
+                    CallResult.Unreachable
+                } else {
+                    post(name, null, appCheck, body) { data, _ -> parse(data) }
+                }
+                finish(name, result, done)
+            }
+        }
+    }
 
     override fun confirmEmail(opId: String, done: (CallResult<Int>) -> Unit) =
         call("accountConfirmEmail", mapOf("apiVersion" to API_VERSION, "opId" to opId), done) { data ->
@@ -202,7 +274,7 @@ class CallableBackend(context: Context, private val callbacks: Executor) : Famil
         callbacks.execute { done(result) }
     }
 
-    private fun <T> post(name: String, token: String, appCheck: String?, body: Map<String, Any>, parse: (Map<*, *>, String?) -> T): CallResult<T> {
+    private fun <T> post(name: String, token: String?, appCheck: String?, body: Map<String, Any>, parse: (Map<*, *>, String?) -> T): CallResult<T> {
         val conn = try {
             env.callableUrl(name).openConnection() as HttpURLConnection
         } catch (_: IOException) {
@@ -214,7 +286,7 @@ class CallableBackend(context: Context, private val callbacks: Executor) : Famil
             conn.readTimeout = TIMEOUT_MS
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            conn.setRequestProperty("Authorization", "Bearer $token")
+            if (token != null) conn.setRequestProperty("Authorization", "Bearer $token")
             if (appCheck != null) conn.setRequestProperty("X-Firebase-AppCheck", appCheck)
             conn.outputStream.use { it.write(JSONObject(mapOf("data" to body)).toString().toByteArray(Charsets.UTF_8)) }
             val status = conn.responseCode
@@ -366,5 +438,5 @@ internal fun parseSession(data: Map<*, *>): SessionInfo {
     } else {
         AccountStatus(trialEligible = elig["trial"] == "ELIGIBLE", reason = elig["reason"] as? String ?: "NONE", endedMembership = ended)
     }
-    return SessionInfo(families, status)
+    return SessionInfo(families, status, child = ChildAccounts.parseChild(data))
 }

@@ -21,10 +21,11 @@
  * valid for up to 1 hour after refresh-token revocation, so the guard outlives them (2 hours).
  */
 import type { DocumentReference, DocumentSnapshot, Firestore, Query, Transaction, WriteBatch } from "firebase-admin/firestore";
-import { FieldPath, Timestamp } from "firebase-admin/firestore";
+import { FieldPath, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { DomainError } from "../contract/errors.js";
 import { REDACTED_UID, deletionRecordId } from "./deletionIds.js";
-import { SCHEMA_VERSION, paths } from "./paths.js";
+import { CURSOR_ID_FIELD, RETENTION_CURSORS_COLLECTION, scrubRetentionCursors } from "./retentionCursors.js";
+import { SCHEMA_VERSION, SUPPORT_REQUEST_CHILD_UID, SUPPORT_REQUEST_FIELD, paths } from "./paths.js";
 
 /** PL R-1/R-4: account cleanup is targeted within 24 hours (not a verified guarantee before deployment). */
 export const ACCOUNT_CLEANUP_TARGET_MS = 24 * 3_600_000;
@@ -236,6 +237,52 @@ async function clearResidueByUid(db: Firestore, uid: string, hooks: CleanupHooks
 }
 
 /**
+ * WP-A family participation Slice 1 (spec r3 §3.8): consent and setup-code records that name the uid.
+ * - As guardian: the consent and its codes keep no guardian identity; a live consent becomes WITHDRAWN and
+ *   a live code DEAD (the guardian's family is already closed by the revocation transaction).
+ * - As child: the consent keeps no child identity, no email hash and no name; its codes keep no child uid
+ *   and no claim. The skeleton (method, dates, policy version, state) remains until the retention rule for
+ *   consent records is decided (legal L-5); it names nobody.
+ * Each page is re-selected by the uid, so a rerun finishes what a failure left and changes nothing else.
+ */
+async function scrubChildRecords(db: Firestore, uid: string): Promise<void> {
+  const nowTs = Timestamp.now();
+  const scrub = async (query: Query, change: (d: DocumentSnapshot) => Record<string, unknown>) => {
+    for (;;) {
+      const page = await query.limit(BATCH).get();
+      if (page.empty) return;
+      const batch = db.batch();
+      page.docs.forEach((d) => batch.update(d.ref, change(d)));
+      await batch.commit();
+      if (page.size < BATCH) return;
+    }
+  };
+  const live = (d: DocumentSnapshot) => ["GRANTED", "PENDING_VERIFICATION"].includes(String(d.get("state")));
+  const consents = db.collection(paths.consentsCollection);
+  const codes = db.collection(paths.childSetupCodesCollection);
+  await scrub(consents.where("guardianUid", "==", uid), (d) => ({
+    guardianUid: REDACTED_UID,
+    ...(live(d) ? { state: "WITHDRAWN", withdrawnAt: nowTs } : {}),
+  }));
+  await scrub(consents.where("childUid", "==", uid), (d) => ({
+    childUid: REDACTED_UID,
+    emailHash: null,
+    childDisplayName: null,
+    ...(live(d) ? { state: "WITHDRAWN", withdrawnAt: nowTs } : {}),
+  }));
+  await scrub(codes.where("guardianUid", "==", uid), (d) => ({ guardianUid: REDACTED_UID, claim: null, ...(d.get("state") !== "DEAD" ? { state: "DEAD", deadReason: "GUARDIAN_DELETED" } : {}) }));
+  await scrub(codes.where("childUid", "==", uid), (d) => ({ childUid: REDACTED_UID, claim: null, ...(d.get("state") !== "DEAD" ? { state: "DEAD", deadReason: "CHILD_DELETED" } : {}) }));
+  await scrub(codes.where("claim.uid", "==", uid), () => ({ claim: null }));
+  // WP-A Slice 4 (spec r7 criterion 41): a child account's users document names its guardian. When the guardian
+  // is deleted the child account stays a child account (its cascade is legal L-5/L-6, disabled) but keeps no
+  // guardian identity. Found before Slice 4 by neither the scrub nor remainingReferences nor verify.
+  await scrub(db.collection(paths.usersCollection).where("guardianUid", "==", uid), () => ({ guardianUid: REDACTED_UID }));
+  // WP-A Slice 5 (CM-S5-04): a guardian's support export request for this child goes entirely, so it can never be
+  // fulfilled. (A guardian's own request goes with the guardian's users document.)
+  await scrub(db.collection(paths.usersCollection).where(SUPPORT_REQUEST_CHILD_UID, "==", uid), () => ({ [SUPPORT_REQUEST_FIELD]: FieldValue.delete() }));
+}
+
+/**
  * Idempotent: every query selects only documents that still name the uid, so a rerun after a
  * partial failure finishes the rest and changes nothing already done.
  */
@@ -260,8 +307,12 @@ export async function deleteAccountData(db: Firestore, uid: string, familyIds: r
   await redact(db, db.collection(paths.familiesCollection).where("ownerUid", "==", uid), "ownerUid");
   await redact(db, db.collection(paths.closureCasesCollection).where("ownerUid", "==", uid), "ownerUid");
   await redact(db, db.collection("ownershipReleaseAudits").where("ownerUid", "==", uid), "ownerUid");
+  await scrubChildRecords(db, uid);
   await deleteAll(db, db.collection(paths.userMemberships(uid)));
   for (const path of [paths.user(uid), paths.trialLedger(uid), paths.invitePreviewThrottle(uid)]) await db.doc(path).delete();
+  // WP-A Slice 5 (MR-RT-1): a retention cursor may name the account; after the users document is gone it moves
+  // to the preceding document of its scan (position kept, no reference left).
+  await scrubRetentionCursors(db, uid);
 }
 
 /** For tests and the overdue report: the number of documents that still name the uid. */
@@ -281,6 +332,18 @@ export async function remainingReferences(db: Firestore, uid: string): Promise<s
   await add(db.collection(paths.familiesCollection).where("ownerUid", "==", uid));
   await add(db.collection(paths.closureCasesCollection).where("ownerUid", "==", uid));
   await add(db.collection("ownershipReleaseAudits").where("ownerUid", "==", uid));
+  // WP-A Slice 1 (spec r3 §3.8): consent and setup-code records, as guardian, as child and as claimant.
+  await add(db.collection(paths.consentsCollection).where("guardianUid", "==", uid));
+  await add(db.collection(paths.consentsCollection).where("childUid", "==", uid));
+  await add(db.collection(paths.childSetupCodesCollection).where("guardianUid", "==", uid));
+  await add(db.collection(paths.childSetupCodesCollection).where("childUid", "==", uid));
+  await add(db.collection(paths.childSetupCodesCollection).where("claim.uid", "==", uid));
+  // WP-A Slice 4 (criterion 41): child accounts naming the uid as their guardian.
+  await add(db.collection(paths.usersCollection).where("guardianUid", "==", uid));
+  // WP-A Slice 5 (CM-S5-04): a guardian's support export request naming the child account.
+  await add(db.collection(paths.usersCollection).where(SUPPORT_REQUEST_CHILD_UID, "==", uid));
+  // WP-A Slice 5 (MR-RT-1): a child retention cursor naming the account.
+  await add(db.collection(RETENTION_CURSORS_COLLECTION).where(CURSOR_ID_FIELD, "==", uid));
   await add(db.collection(paths.userMemberships(uid)));
   for (const path of [paths.user(uid), paths.trialLedger(uid), paths.invitePreviewThrottle(uid)]) {
     if ((await db.doc(path).get()).exists) found.push(path);

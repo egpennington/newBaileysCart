@@ -15,6 +15,8 @@ import type { Actor } from "../commands/familiesCreate.js";
 export interface CallableInput {
   readonly auth?: { readonly uid?: unknown; readonly token?: Readonly<Record<string, unknown>> } | undefined;
   readonly data: unknown;
+  /** WP-A Slice 1: the HTTP request, read only for the source address of unauthenticated callables. */
+  readonly rawRequest?: { readonly ip?: unknown } | undefined;
 }
 
 export type Handler<T> = (actor: Actor, data: unknown) => Promise<T>;
@@ -55,6 +57,39 @@ export async function runCallable<T>(
   const opId = echoableOpId(input.data);
   try {
     return await handler(authenticate(input), input.data);
+  } catch (err) {
+    if (err instanceof DomainError) throw toHttpsError(err.code, opId, err.details);
+    log("Unhandled callable failure", { command, error: err instanceof Error ? err.stack : String(err) });
+    throw toHttpsError("INTERNAL", opId);
+  }
+}
+
+/**
+ * WP-A Slice 1: the context of an UNAUTHENTICATED callable (account.register, children.redeem). These
+ * create accounts, so no signed-in user exists yet; App Check is still enforced (callable/appCheck.ts).
+ * Only the source address is passed on, for rate limiting; it is never stored (only its hash).
+ */
+export interface PublicContext {
+  readonly source: string | null;
+}
+
+export type PublicHandler<T> = (ctx: PublicContext, data: unknown) => Promise<T>;
+
+export function publicContext(input: CallableInput): PublicContext {
+  const ip = input.rawRequest?.ip;
+  return { source: typeof ip === "string" && ip !== "" ? ip : null };
+}
+
+/** Same error mapping and failure log as runCallable (the log records only the command and the error). */
+export async function runPublicCallable<T>(
+  command: string,
+  input: CallableInput,
+  handler: PublicHandler<T>,
+  log: FailureLog = defaultFailureLog,
+): Promise<T> {
+  const opId = echoableOpId(input.data);
+  try {
+    return await handler(publicContext(input), input.data);
   } catch (err) {
     if (err instanceof DomainError) throw toHttpsError(err.code, opId, err.details);
     log("Unhandled callable failure", { command, error: err instanceof Error ? err.stack : String(err) });

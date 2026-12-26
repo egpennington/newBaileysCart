@@ -1,0 +1,28 @@
+# New in WP-A family participation Slice 1 (spec r3; PL CM-WPA-FAMILY-IMPL-01, 2026-12-22; register v1.44).
+id: PL-PP-WP03-136
+name: "Parental consent state machine is method-agnostic and fails closed: production enables no consent method, children.invite then writes nothing, and the operator recorder grants only an enabled, non-immediate, matching, unexpired PENDING consent"
+feature: "backend/functions/src/persistence/childRecords.ts (ConsentPolicy, NO_CONSENT_METHODS), commands/children.ts (children.invite, children.issueCode), ops/recordConsent.ts, index.ts"
+suite: PS-ACCESS-ISOLATION
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "WP-A family participation Slice 1 (backend foundations; local emulators; nothing deployed)"
+slice_coverage: "PARTIAL. Local D1/D2 with negative controls; FORGE and GAI pending; legal-dependent behaviour not finalized; no hosted change"
+preconditions:
+  - "develop@ec279e5 + the local WP-A candidate on feature/wp-a-legal-pages (not committed)"
+steps:
+  - "D1 unit: NO_CONSENT_METHODS enables nothing and is frozen"
+  - "D2 emulator: production policy refuses with CONSENT_METHOD_UNAVAILABLE and a byte-identical database (teen and under-13); SIGNED_FORM with a synthetic policy: PENDING, no code, operator recorder refuses under the production policy and for an immediate method, grants with evidence, code only after grant, EXPIRED after 7 days (RD-4)"
+  - "Negative controls NC-402, NC-403, NC-421"
+  - "Supporting: FORGE wp-a-family.test.mjs (index.ts passes NO_CONSENT_METHODS only; no test seam in production wiring)"
+expected:
+  - "Every check passes; each negative control is caught through its own test and mutation-specific assertion, its file restored and confirmed by SHA-256, with the full log kept"
+evidence:
+  - "C:/dev/wp-a-evidence/slice1/"
+depths:
+  D1: "PASS (local): unit wpaFamily 17/17"
+  D2: "PASS (local): emulator wpaFamily 30/30 after the r5 reconciliation (logs/emu-wpa-r3-attempt1.log; earlier 20/20 and 25/25 runs kept)"
+  D3: "NOT_RUN: no consent method is approved (legal L-1, L-3, L-6); the operator wrapper scripts/ops/record-consent.mjs is deferred until one is"
+  D4: "NOT_RUN: GAI review pending"
+status: "PARTIAL: local D1/D2 and supporting FORGE structural evidence only; FULL FORGE, GAI D4, hosted and physical-device verification NOT_RUN; nothing committed or deployed"

@@ -4,6 +4,7 @@ export const SCHEMA_VERSION = 1;
 export const paths = {
   family: (familyId: string) => `families/${familyId}`,
   familyMember: (familyId: string, uid: string) => `families/${familyId}/members/${uid}`,
+  usersCollection: "users",
   user: (uid: string) => `users/${uid}`,
   userMemberships: (uid: string) => `users/${uid}/memberships`,
   userMembership: (uid: string, familyId: string) => `users/${uid}/memberships/${familyId}`,
@@ -42,4 +43,22 @@ export const paths = {
   purgeJob: (familyId: string) => `purgeJobs/${familyId}`,
   accountDeletionsCollection: "accountDeletions",
   accountDeletion: (recordId: string) => `accountDeletions/${recordId}`,
+  // WP-A family participation Slice 1 (server-only; firestore.rules denies every client read and write).
+  // One consent record per child invitation (its id is the guardian's opaque childRef), one setup-code
+  // record per issued code (id = SHA-256("child-setup:" + code); the code itself is never stored), and
+  // rate-limit windows for the unauthenticated callables (id = SHA-256 of a keyed hash or IP; no uid).
+  consentsCollection: "consents",
+  consent: (consentId: string) => `consents/${consentId}`,
+  childSetupCodesCollection: "childSetupCodes",
+  childSetupCode: (codeHash: string) => `childSetupCodes/${codeHash}`,
+  publicThrottlesCollection: "publicThrottles",
+  publicThrottle: (key: string) => `publicThrottles/${key}`,
 } as const;
+
+/**
+ * WP-A Slice 5 (CM-S5-02/-04): users/{guardian} field holding the guardian's one current support export request.
+ * It names the child account (`childUid`), so account deletion removes it, and remainingReferences and WP-D
+ * verify (V5r) look for it, when that child is deleted.
+ */
+export const SUPPORT_REQUEST_FIELD = "supportExportRequest";
+export const SUPPORT_REQUEST_CHILD_UID = "supportExportRequest.childUid";

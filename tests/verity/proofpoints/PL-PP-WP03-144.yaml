@@ -1,0 +1,27 @@
+# New in WP-A family participation Slice 2 (spec r6; CM-WPA-SLICE2-IMPL-01, PL authorization 2026-12-22; register v1.45).
+id: PL-PP-WP03-144
+name: "Android Invite your child and child setup: the guardian's five inputs give a setup code (or a pending state); the child enters code, email and password; \"Check your email to finish\" until the verification link; the membership then activates and the child shares the family list"
+feature: "android FamilyScreens InviteChildPage/ChildSetupScreen/UnverifiedScreen(child), FamilyViewModel inviteChild/setupChild/resumeChild; backend account.getSession child block; index.ts demo-only synthetic consent"
+suite: PS-ACCESS-ISOLATION
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: system
+slice: "WP-A family participation Slice 2 (Android; local emulators; nothing deployed)"
+slice_coverage: "PARTIAL. Local D1-D3 with synthetic consent on the demo emulator only; physical phones, hosted, FORGE and GAI pending; no consent method enabled outside the demo emulator; legal L-1 to L-11 open"
+preconditions:
+  - "develop@ec279e5 + the reconciled Slice 1 candidate + Slice 2, on feature/wp-a-legal-pages (not committed)"
+steps:
+  - "D2 emulator wpaFamily: session child block (only for a child; PENDING_VERIFICATION, ACTIVE, NONE)"
+  - "D3 journey steps 3-6 (3, 4a-4e, 4g, 5a, 5b, 6)"
+  - "Negative controls NC-434, NC-435"
+expected:
+  - "Every check passes; each negative control is caught through its own test and mutation-specific assertion, its file restored and confirmed by SHA-256, with the full log kept"
+evidence:
+  - "C:/dev/wp-a-evidence/slice2/"
+depths:
+  D1: "PASS (local): backend unit 577/577; emulator wpaFamily + accountGetSession 66/66 (logs/emu-targeted-attempt1.log)"
+  D2: "PASS (local): see steps"
+  D3: "PASS (local, three Android emulators + Emulator Suite, synthetic consent): journeys/run3/result.json 22/22 (runs 1 and 2 kept: a warm-up HTTP timeout and a journey-script tab error, both before any app fault)"
+  D4: "NOT_RUN: GAI review pending"
+status: "PARTIAL: local D1-D3 only; physical phones, TalkBack, hosted verification, FULL FORGE and GAI D4 NOT_RUN; customer copy pending PL approval"

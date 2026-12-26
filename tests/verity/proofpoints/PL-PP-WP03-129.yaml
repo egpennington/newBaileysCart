@@ -8,7 +8,7 @@ owner: CODI
 independent_reviewer: GAI
 level: unit
 slice: "WP-B (Android only; local emulators; nothing deployed)"
-slice_coverage: "PARTIAL. Local evidence; FORGE FULL and GAI D4 pending; hosted and physical-phone checks NOT_RUN"
+slice_coverage: "PARTIAL. Local evidence; FULL FORGE 12/12 before and after merge (CI); package-level GAI D4 PASS WITH OBSERVATIONS; hosted and physical-phone checks NOT_RUN"
 preconditions:
   - "develop@cb1a3e9 + the WP-B candidate (feature/wp-b-won-in-jae; see C:/dev/wp-b-evidence/)"
 steps:
@@ -23,5 +23,5 @@ depths:
   D1: "PASS: WonInJaeTest and FamilySyncEngineTest (android/junit-app_build_test-results_testDebugUnitTest/ (also release))"
   D2: "NOT_RUN as a separate depth"
   D3: "PASS: journey checks 3 (editing open 69 s before the real end with the clock 2 h fast) and 4a (message 3 s after the end, no action) (journeys/run2/result.json; run1 kept: warm-up timeout before any check, harness environment)"
-  D4: "PENDING: GAI independent challenge (not self-certified)"
-status: "PARTIAL: local evidence; FORGE FULL and GAI D4 pending. FORGE runs and self-tests are CI and supporting evidence, not a depth; A physical phone with a changed system clock: NOT_RUN. Negative control NC-384 CAUGHT on attempt 1"
+  D4: "Package-level GAI D4 PASS WITH OBSERVATIONS for PR #68 (GAI-D4-WP-B-PR68-001, 2026-12-21; archived in docs/wp00/evidence/wp-b/ with CODI's reconciliation kept separate); no individual ProofPoint PASS"
+status: "PARTIAL: local evidence; PR #68 (7a39872) merged as ec279e5 (tree identical); pre-merge FULL FORGE 50911414700 and post-merge FULL FORGE 50928262815, both 12/12 (CI evidence, not a depth); package-level GAI D4 PASS WITH OBSERVATIONS, no individual ProofPoint PASS. FORGE runs and self-tests are CI and supporting evidence, not a depth; A physical phone with a changed system clock: NOT_RUN. Negative control NC-384 CAUGHT on attempt 1"

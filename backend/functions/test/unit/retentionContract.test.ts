@@ -95,10 +95,10 @@ describe("operationCreatedAtMs on every item mutation", () => {
 describe("idempotency cleanup gate (P-6)", () => {
   test("ON since RET-S7: the hourly tick sweeps idempotency first (NC-288 detector)", () => {
     assert.equal(IDEMPOTENCY_CLEANUP_ENABLED, true, "RET-S7 activates idempotency cleanup");
-    assert.deepEqual(activeSweepCategories(), ["idempotency", "invites", "confirmationTokens", "previewThrottles"]);
+    assert.deepEqual(activeSweepCategories(), ["idempotency", "invites", "confirmationTokens", "previewThrottles", "publicThrottles"]);
   });
   test("when explicitly disabled, idempotency is not swept", () => {
-    assert.deepEqual(activeSweepCategories(false), ["invites", "confirmationTokens", "previewThrottles"]);
+    assert.deepEqual(activeSweepCategories(false), ["invites", "confirmationTokens", "previewThrottles", "publicThrottles"]);
   });
   test("an operation that can still be accepted is always younger than its record's retention", () => {
     assert.ok(OPERATION_MAX_AGE_MS + OPERATION_FUTURE_TOLERANCE_MS < IDEMPOTENCY_RETENTION_MS);
@@ -116,8 +116,8 @@ describe("retention timing (D-2, D-L1)", () => {
 });
 
 describe("Operation Detector: no retention category can select shopping items (NC-277 detector)", () => {
-  test("the swept collections are exactly the four approved ones", () => {
-    assert.deepEqual([...SWEEP_COLLECTIONS].sort(), ["confirmationTokens", "idempotency", "invitePreviewThrottles", "invites"]);
+  test("the swept collections are exactly the four approved ones plus WP-A Slice 1 publicThrottles", () => {
+    assert.deepEqual([...SWEEP_COLLECTIONS].sort(), ["confirmationTokens", "idempotency", "invitePreviewThrottles", "invites", "publicThrottles"]);
   });
   test("no category names a shopping-list collection or an item field", () => {
     for (const spec of Object.values(SWEEP_CATEGORIES)) {

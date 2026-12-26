@@ -1,0 +1,28 @@
+# New in WP-A family participation Slice 1 (spec r3; PL CM-WPA-FAMILY-IMPL-01, 2026-12-22; register v1.44).
+id: PL-PP-WP03-142
+name: "No client account creation: scripts/check-no-client-signup.mjs refuses createUserWithEmailAndPassword, signInAnonymously and accounts:signUp in the app; the current tree has exactly one known site (FamilyViewModel.signUp), replaced in Slice 2"
+feature: "scripts/check-no-client-signup.mjs; scripts/forge/tests/wp-a-family.test.mjs"
+suite: PS-ACCESS-ISOLATION
+risk: high
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "WP-A family participation Slice 1 (backend foundations; local emulators; nothing deployed)"
+slice_coverage: "PARTIAL. Local D1/D2 with negative controls; FORGE and GAI pending; legal-dependent behaviour not finalized; no hosted change"
+preconditions:
+  - "develop@ec279e5 + the local WP-A candidate on feature/wp-a-legal-pages (not committed)"
+steps:
+  - "Supporting FORGE: the guard catches each injected call; a clean tree passes; a comment is not a finding; the current tree reports exactly the one known site"
+  - "Negative control NC-419"
+  - "r5 reconciliation: D10 FORGE requires the guard as a workflow step once Slice 2 removes the known site. Negative control NC-425"
+  - "Slice 2 (CM-WPA-SLICE2-IMPL-01): the known site is replaced by account.register; the tree has no client account creation and forge-wp00.yml runs the guard as a mandatory step (firebase-guard job). Negative controls NC-432, NC-433"
+expected:
+  - "Every check passes; each negative control is caught through its own test and mutation-specific assertion, its file restored and confirmed by SHA-256, with the full log kept"
+evidence:
+  - "C:/dev/wp-a-evidence/slice1/"
+depths:
+  D1: "n/a"
+  D2: "n/a (source guard; FORGE structural evidence)"
+  D3: "Slice 2: the guard is a mandatory FORGE step (local; FORGE not yet run). NOT_RUN: hosted 'Enable create (sign-up)' OFF and the deployment-time TB-1 repeat (spec r3 §8.2 step 9)"
+  D4: "NOT_RUN: GAI review pending"
+status: "PARTIAL: local D1/D2 and supporting FORGE structural evidence only; FULL FORGE, GAI D4, hosted and physical-device verification NOT_RUN; nothing committed or deployed"

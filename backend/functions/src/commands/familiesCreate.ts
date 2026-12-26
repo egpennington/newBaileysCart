@@ -22,6 +22,7 @@ import type { LifecycleState } from "../domain/family.js";
 import { IDEMPOTENCY_RETENTION_MS, idempotencyKey, requestHash } from "../persistence/idempotency.js";
 import { SCHEMA_VERSION, paths } from "../persistence/paths.js";
 import { assertAccountNotDeleted } from "../persistence/accountDeletion.js";
+import { assertNotChildAccount } from "../domain/ageBand.js";
 import { loadEligibility, loadKeys, verifiedEmailOf } from "../persistence/eligibility.js";
 import type { EligibilityDeps } from "../persistence/eligibility.js";
 
@@ -90,6 +91,7 @@ export function familiesCreateHandler(deps: CreateDeps) {
       async (tx: Transaction) => {
         await assertAccountNotDeleted(tx, db, actor.uid); // R2: no new data for an account being deleted
         const [idem, user, ledger] = await tx.getAll(idemRef, userRef, ledgerRef);
+        assertNotChildAccount(user?.exists ? user.data() : undefined); // WP-A S1: owners are adults
 
         if (idem?.exists) {
           if (idem.get("command") === COMMAND && idem.get("requestHash") === hash) {

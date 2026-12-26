@@ -18,54 +18,65 @@
 <p class="muted">Bailey's Cart, published by Pennington Labs. Effective {{EFFECTIVE_DATE}}.</p>
 
 <h2>Who we are</h2>
-<p>Bailey's Cart is a shared family shopping-list app for Android, published by Pennington Labs. Contact: <a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a>.</p>
+<p>Bailey's Cart is a shared family shopping-list app for Android, published by Pennington Labs. Questions and privacy requests: <a href="mailto:support@baileyscart.com">support@baileyscart.com</a>.</p>
 
 <h2>What we collect</h2>
 <ul>
-  <li><strong>Account:</strong> your email address and a password, handled by Google Firebase Authentication. We never see your password. We use your email address to sign you in and to send account emails, such as the link that verifies your address.</li>
-  <li><strong>Profile:</strong> the display name you choose. Other members of your families see it.</li>
-  <li><strong>Families:</strong> the families you create or join, your role (owner or member), and a family name if one is set.</li>
-  <li><strong>Shopping lists:</strong> the items you and your family add, edit, check off and delete.</li>
+  <li><strong>Account:</strong> your email address, an account identifier and your password, which Google Firebase Authentication handles. We never see your password. We use your email address to sign you in and to send account emails, such as the link that verifies your address or resets your password.</li>
+  <li><strong>Profile:</strong> the display name you choose. Other members of your family see it.</li>
+  <li><strong>Families:</strong> the families you create or join, your role (owner or member), and the family name.</li>
+  <li><strong>Shopping lists:</strong> the items you and your family add, edit, check off and delete, and the information needed to keep everyone's phones in sync.</li>
   <li><strong>Invitations:</strong> one-time invitation codes. A code expires after 48 hours or when it is used.</li>
+  <li><strong>Change records:</strong> when your phone sends a change, we keep a short record of it (account and change identifiers, the kind of change, a fingerprint of the request and our reply, which can include an item's text or the family name). It lets us recognise a change that is sent twice, so it is applied only once.</li>
   <li><strong>Trial:</strong> when your family's 21-day free trial started and ends.</li>
-  <li><strong>Trial eligibility:</strong> to offer the introductory free trial once per customer, we keep a record of whether an email address has already started a trial or joined a family. It holds a protected code made from your email address with a secret key, not the address itself, and the date. We use it only to decide trial eligibility.</li>
-  <li><strong>App integrity:</strong> Google Play Integrity and Firebase App Check confirm that requests come from the genuine app on a genuine device. This uses technical device and app information, not your list content.</li>
-  <li><strong>Service logs:</strong> when the app talks to our servers, Google Cloud records technical information, such as your IP address, the time and the outcome of each request. We use it only to run and secure the service.</li>
+  <li><strong>Trial eligibility:</strong> to offer the free trial once per customer, we keep a record of whether an email address has already started a trial or joined a family. It holds a protected code made from your email address with a secret key, not the address itself. We use it only to decide trial eligibility.</li>
+  <li><strong>App integrity:</strong> Google Play Integrity and Firebase App Check confirm that requests come from the genuine app on a genuine device. This uses technical device and app information, not your list.</li>
+  <li><strong>Service logs:</strong> when the app talks to our servers, Google Cloud records technical information, such as your IP address, the time and the outcome of each request.</li>
+  <li><strong>Support emails:</strong> if you email us, your email address, your message and anything you choose to tell us.</li>
 </ul>
-<p>We do not collect your precise location, contacts, photos, advertising ID or payment information. Bailey's Cart has no ads and sells nothing in this version.</p>
+<p>We do not collect your precise location, contacts, photos, advertising ID or payment information. Bailey's Cart has no ads, and nothing is for sale during the beta. We do not sell your information or use it for advertising.</p>
 
 <h2>How we use it</h2>
-<p>Only to run the app: to sign you in, keep your family's list in sync between your family's phones, and protect the service from abuse. We do not sell your data, use it for advertising, or share it with anyone except the service providers below.</p>
+<p>Only to run Bailey's Cart: to sign you in, keep your family's list in sync, manage families, invitations and the free trial, protect the service from abuse, answer your emails, and meet our legal obligations.</p>
 
 <h2>Where it is stored</h2>
-<p>Your list is stored on your phone in an encrypted database, and on Google Firebase servers in the United States (Cloud Firestore, region us-central1). Google acts as our service provider. Data is encrypted in transit (HTTPS) and at rest.</p>
+<p>Your list is stored on your phone in an encrypted database, and on Google Firebase servers in the United States (Cloud Firestore, region us-central1). Information travels over encrypted connections (HTTPS), and Google encrypts the information it stores for us.</p>
 
 <h2>Who can see it</h2>
-<p>Members of a family see that family's list and each other's display names and roles. Nobody outside a family can read it. Pennington Labs can access stored data only to operate and support the service.</p>
+<p>Members of a family see that family's list and each other's display names and roles. Someone who has a valid invitation code and is signed in sees the family name and the inviting owner's display name before joining. Nobody outside a family can read its list. Authorized Pennington Labs staff can access stored information only when needed to run, secure and support the service.</p>
+<p>We use these service providers: Google Firebase and Google Cloud to run the app, Google Play for distribution and integrity checks, and Porkbun email hosting with Gmail for support email. We may disclose information if the law requires it or to protect people's safety or rights. No security measure is perfect, but we work to protect your information.</p>
 
 <h2>How long we keep it</h2>
 <ul>
-  <li><strong>While your account exists:</strong> as long as you use the app.</li>
-  <li><strong>If you leave a family or are removed:</strong> you lose access at once, and your phone deletes its copy of that family's list the next time it connects. Items you added stay on the family's list, without your name.</li>
-  <li><strong>If you delete your account (personal account deletion):</strong> access ends at once; your account, profile and memberships are deleted. If you are a member, the families you belong to, their lists and the other members' accounts are not affected; items you added stay on those lists, without your name.</li>
-  <li><strong>If you own a family and delete your account (family deletion):</strong> only the owner can do this. The family is closed for everyone and its list is deleted, normally within 24 hours. Members keep their own accounts and can start or join another family.</li>
-  <li><strong>After deletion:</strong> we keep a short-lived technical record, without your email or name, only until the cleanup has finished, so the deletion can complete even if something fails part-way.</li>
-  <li><strong>Service logs:</strong> kept for up to 30 days, then deleted automatically.</li>
-  <li><strong>Trial eligibility:</strong> kept while your account exists and for 400 days after you delete it; it is then no longer used and is deleted soon after.</li>
+  <li><strong>While your account exists:</strong> as long as you use the app. Items on your family's list are not deleted because they are old.</li>
+  <li><strong>Unsent changes:</strong> a change your phone could not send within 21 days expires and is not sent.</li>
+  <li><strong>Change records:</strong> become eligible for deletion 37 days after the change. Deletion may happen later than that.</li>
+  <li><strong>Invitations:</strong> used and expired invitation records become eligible for deletion 7 days after the invitation expires.</li>
+  <li><strong>Deleted items:</strong> a record that an item was deleted, including its text, stays on our servers until the family itself is deleted.</li>
+  <li><strong>If you leave a family or are removed:</strong> you lose access at once, and your phone deletes its copy of that family's list the next time it connects. Items you added stay on the family's list. A record that you used to be a member is kept.</li>
+  <li><strong>If you delete your account (personal account deletion):</strong> your account, profile and memberships are deleted, and your name is removed from items you added. If you are a member, the families you belong to, their lists and the other members' accounts are not affected.</li>
+  <li><strong>If you own a family and delete your account (family deletion):</strong> only the owner can do this. The family is closed for everyone and its list and invitations are deleted, normally within 24 hours. If something fails, it can take longer while we fix it. Members keep their own accounts.</li>
+  <li><strong>After deletion:</strong> we keep technical records needed to finish the deletion and check it worked. A finished account-deletion record no longer identifies you and is removed after two hours. A closed family keeps an empty placeholder record, with no name, items or members, for 400 days after its list is deleted. Members' own records that they once belonged to a deleted family stay with their accounts. Change records that other members' phones sent can still contain an item's text or the family name until they are deleted (see above).</li>
+  <li><strong>Trial eligibility:</strong> kept while any account uses that email address, and for 400 days after the last such account is deleted. After that, the email address may qualify for a trial again if it meets the other requirements.</li>
+  <li><strong>Service logs:</strong> kept for 30 days, then deleted automatically.</li>
+  <li><strong>Support emails:</strong> deleted from our mailbox and our Gmail inbox 30 days after your request is resolved, unless we need to keep them longer for legal or security reasons.</li>
 </ul>
 
 <h2>Free trial</h2>
-<p>A new customer can get one 21-day introductory free trial when they create their first family. You can't get another trial with the same email address, including after deleting and recreating your account within 400 days, and you can't get one if you have already joined someone else's family. Joining a family is always free. A different email address, or the same address more than 400 days after its account was deleted, may qualify for a new trial.</p>
+<p>If you are eligible, your family gets a 21-day free trial, starting when you create it. You need to verify your email address before you create or join a family. During the beta nothing is for sale and you will never be charged.</p>
+<p>During the beta, you cannot create a family if your email address has already been used for a trial or has joined a family. Deleting your account and creating a new one with the same email address does not give you another trial. You can still join an existing family when its owner invites you.</p>
+<p>When the trial ends, the family's list becomes view-only for everyone. <strong>Your list is not deleted.</strong> You can still see it, leave the family and delete your account, but nobody can edit the list, and new members cannot join it. Editing cannot be turned back on during the beta.</p>
 
-<h2>Your choices</h2>
-<p>Anyone who can sign in can delete their own account at any time in the app (Delete account: in Settings if you are in a family, otherwise on the screen you see after signing in). A family member can also leave a family in Settings. A family owner cannot leave their own family; deleting the owner's account closes the family. You can also ask us to delete your account without the app: see <a href="/delete-account">Delete your account and data</a>.</p>
+<h2>Your choices and rights</h2>
+<p>You can delete your own account at any time in the app (Delete account: in Settings if you are in a family, otherwise on the screen you see after signing in), or by email without the app: see <a href="/delete-account">Delete your account and data</a>. A family member can leave a family in Settings. A family owner cannot leave their own family or pass ownership to someone else; deleting the owner's account closes the family.</p>
+<p>To ask for a copy of your information, to correct it, or to use any other privacy right you have, email <a href="mailto:support@baileyscart.com">support@baileyscart.com</a>. We will need to confirm that the request comes from you, or from someone legally allowed to act for you, before we act on it.</p>
 
 <h2>Children</h2>
-<p>Bailey's Cart is not directed at children under 13.</p>
+<p>Bailey's Cart accounts are for adults. During the beta, you must be 18 or older to create an account. The app does not ask for anyone's age and has no child accounts or parental controls. If you believe a child has created an account, email us and we will delete it.</p>
 
 <h2>Changes</h2>
-<p>If this policy changes, we will update this page and its effective date.</p>
+<p>If this policy changes, we will update this page and its effective date, and tell you in other ways, or ask for your agreement, where the law requires it.</p>
 
-<footer><a href="/">Bailey's Cart</a> · Pennington Labs</footer>
+<footer><a href="/terms">Terms of service</a> · <a href="/delete-account">Delete your account</a> · <a href="/">Bailey's Cart</a> · Pennington Labs</footer>
 </body>
 </html>

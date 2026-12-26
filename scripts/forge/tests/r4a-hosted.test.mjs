@@ -106,6 +106,7 @@ function siteCopy(mutate = {}) {
     const p = path.join(dir, rel);
     const before = fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '';
     const after = fn(before);
+    if (after === null) { fs.rmSync(p, { force: true }); continue; } // a mutation that removes the file
     fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.writeFileSync(p, after);
   }
@@ -120,18 +121,18 @@ const csp = (fb, value) => {
 };
 
 describe('Hosting site (PL-PP-WP03-65; NC-173, NC-174, NC-175 detectors; F-1 NC-211, PL-PP-WP03-71)', () => {
-  test('the real site passes in template mode and is deploy-ready except for the PL-approval placeholders', () => {
+  test('the real site passes in template mode and is deploy-ready except for the PL-approval effective date', () => {
     const ok = hosting(root);
     assert.equal(ok.status, 0, ok.stdout);
     const dep = hosting(root, '--deploy');
     assert.equal(dep.status, 1);
     const fails = dep.stdout.split('\n').filter((l) => l.startsWith('FAIL'));
-    assert.deepEqual(fails, ['FAIL: deploy: placeholder {{CONTACT_EMAIL}} is still present (PL must approve the value)', 'FAIL: deploy: placeholder {{EFFECTIVE_DATE}} is still present (PL must approve the value)'], dep.stdout);
+    assert.deepEqual(fails, ['FAIL: deploy: placeholder {{EFFECTIVE_DATE}} is still present (PL must approve the value)'], dep.stdout);
   });
 
-  test('deploy-ready once the PL values are filled in (domain baileyscart.com and the three-certificate assetlinks.json are already in place)', () => {
-    const fill = (s) => s.replaceAll('{{CONTACT_EMAIL}}', 'support@example.test').replaceAll('{{EFFECTIVE_DATE}}', '1 January 2027');
-    const dir = siteCopy({ [`${PUB}/privacy.html`]: fill, [`${PUB}/delete-account.html`]: fill });
+  test('deploy-ready once the PL effective date is filled in (contact address, domain baileyscart.com and the three-certificate assetlinks.json are already in place)', () => {
+    const fill = (s) => s.replaceAll('{{EFFECTIVE_DATE}}', '1 January 2027');
+    const dir = siteCopy({ [`${PUB}/privacy.html`]: fill, [`${PUB}/terms.html`]: fill });
     const r = hosting(dir, '--deploy');
     assert.equal(r.status, 0, r.stdout);
     assert.match(r.stdout, /deploy-ready/);
@@ -154,6 +155,12 @@ describe('Hosting site (PL-PP-WP03-65; NC-173, NC-174, NC-175 detectors; F-1 NC-
     ['NC-211: the deletion page stops saying members keep their accounts', { [`${PUB}/delete-account.html`]: (s) => s.replace('Your members keep their own accounts.', 'Your members are deleted too.') }, /missing "Your members keep their own accounts"/],
     ['NC-211: the privacy policy merges personal and family deletion', { [`${PUB}/privacy.html`]: (s) => s.replace('(personal account deletion)', '') }, /privacy\.html: missing "personal account deletion"/],
     ['an unknown placeholder', { [`${PUB}/privacy.html`]: (s) => s.replace('</body>', '{{PHONE}}</body>') }, /unknown placeholder \{\{PHONE\}\}/],
+    // WP-A detectors (CM-WPA-LEGAL-01; PL-PP-WP03-134; NC-391 to NC-395).
+    ['NC-391: the terms page is missing', { [`${PUB}/terms.html`]: () => null }, /missing page terms\.html/],
+    ['NC-392: a legal page links to another email address', { [`${PUB}/delete-account.html`]: (s) => s.replaceAll('mailto:support@baileyscart.com', 'mailto:someone@example.test') }, /link or resource not allowed: mailto:someone@example\.test/],
+    ['NC-393: the terms stop saying the list is not deleted when the trial ends', { [`${PUB}/terms.html`]: (s) => s.replace('<strong>Your list is not deleted.</strong>', '') }, /terms\.html: missing "Your list is not deleted"/],
+    ['NC-394: the privacy policy drops the no-late-joining rule', { [`${PUB}/privacy.html`]: (s) => s.replace(', and new members cannot join it', '') }, /privacy\.html: missing "new members cannot join it"/],
+    ['NC-395: the old contact placeholder comes back', { [`${PUB}/terms.html`]: (s) => s.replace('</body>', '{{CONTACT_EMAIL}}</body>') }, /unknown placeholder \{\{CONTACT_EMAIL\}\}/],
     ['dotfiles dropped by hosting.ignore', { 'backend/firebase.json': json((fb) => { fb.hosting.ignore.push('**/.*'); return fb; }) }, /must not drop dotfiles/],
     ['an unexpected file is published', { [`${PUB}/debug.txt`]: () => 'x' }, /unexpected file in hosting\/public: debug\.txt/],
   ];

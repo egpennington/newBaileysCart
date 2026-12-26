@@ -143,6 +143,7 @@ fun FamilyHost(vm: FamilyViewModel) {
         vm.signOutPrompt?.let { SignOutDialog(it, vm) }
         vm.leavePrompt?.let { LeaveDialog(it, vm) }
         vm.deletePrompt?.let { DeleteAccountDialog(it, vm) }
+        vm.childPrompt?.let { ChildActionDialog(it, vm) }
         if (vm.join !is JoinState.Idle) JoinDialog(vm.join, vm)
         // WP-B: the appreciative message, once, and only after the server confirmed read-only (never the device clock).
         val view = (inFamily?.screen as? EngineScreen.Ready)?.view
@@ -166,12 +167,17 @@ fun ServiceUnavailableScreen() {
 
 @Composable
 private fun AuthScreen(ui: FamilyUi.SignedOut, vm: FamilyViewModel) {
+    if (ui.mode == AuthMode.JOIN_YOUR_FAMILY) return JoinYourFamilyScreen(ui, vm)
+    if (ui.mode == AuthMode.SETUP_CHILD) return ChildSetupScreen(ui, vm)
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var day by remember { mutableStateOf("") }
+    var month by remember { mutableStateOf("") }
+    var year by remember { mutableStateOf("") }
     val title = when (ui.mode) {
         AuthMode.SIGN_IN -> "Sign in"
         AuthMode.CREATE_ACCOUNT -> "Create your account"
-        AuthMode.RESET_PASSWORD -> "Reset your password"
+        else -> "Reset your password"
     }
     Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("auth_title"))
     if (ui.mode == AuthMode.CREATE_ACCOUNT) Text("Everyone in the family uses their own account. Don't share passwords.")
@@ -194,6 +200,15 @@ private fun AuthScreen(ui: FamilyUi.SignedOut, vm: FamilyViewModel) {
             modifier = Modifier.fillMaxWidth().testTag("password"),
         )
     }
+    if (ui.mode == AuthMode.CREATE_ACCOUNT) {
+        // WP-A Slice 2: the neutral date-of-birth screen (no hint of any threshold; the server decides).
+        Text(ChildCopy.DOB_LABEL, style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DobField(day, ChildCopy.DAY, "dob_day", 2, Modifier.weight(1f)) { day = it }
+            DobField(month, ChildCopy.MONTH, "dob_month", 2, Modifier.weight(1f)) { month = it }
+            DobField(year, ChildCopy.YEAR, "dob_year", 4, Modifier.weight(1.4f)) { year = it }
+        }
+    }
     when (ui.mode) {
         AuthMode.SIGN_IN -> {
             Button(onClick = { vm.signIn(email, password) }, enabled = !ui.busy, modifier = Modifier.testTag("sign_in")) { Text("Sign in") }
@@ -201,16 +216,81 @@ private fun AuthScreen(ui: FamilyUi.SignedOut, vm: FamilyViewModel) {
                 TextButton(onClick = { vm.showAuth(AuthMode.CREATE_ACCOUNT) }, modifier = Modifier.testTag("go_create")) { Text("Create an account") }
                 TextButton(onClick = { vm.showAuth(AuthMode.RESET_PASSWORD) }, modifier = Modifier.testTag("go_reset")) { Text("Forgot password?") }
             }
+            TextButton(onClick = vm::showChildSetup, modifier = Modifier.testTag("go_child_setup")) { Text(ChildCopy.SETUP_ENTRY) }
         }
         AuthMode.CREATE_ACCOUNT -> {
-            Button(onClick = { vm.signUp(email, password) }, enabled = !ui.busy, modifier = Modifier.testTag("sign_up")) { Text("Create account") }
+            Button(onClick = { vm.signUp(email, password, day, month, year) }, enabled = !ui.busy, modifier = Modifier.testTag("sign_up")) { Text("Create account") }
             TextButton(onClick = { vm.showAuth(AuthMode.SIGN_IN) }, modifier = Modifier.testTag("go_sign_in")) { Text("I already have an account") }
         }
-        AuthMode.RESET_PASSWORD -> {
+        else -> {
             Button(onClick = { vm.sendPasswordReset(email) }, enabled = !ui.busy, modifier = Modifier.testTag("send_reset")) { Text("Send reset link") }
             TextButton(onClick = { vm.showAuth(AuthMode.SIGN_IN) }, modifier = Modifier.testTag("go_sign_in")) { Text("Back to sign in") }
         }
     }
+    if (ui.busy) Text("Working…", modifier = Modifier.testTag("busy"))
+    Message(ui.message)
+    LegalLinksSection()
+}
+
+@Composable
+private fun DobField(value: String, label: String, tag: String, max: Int, modifier: Modifier, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { v -> if (v.length <= max && v.all(Char::isDigit)) onChange(v) },
+        label = { Text(label) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = modifier.testTag(tag),
+    )
+}
+
+/** RD-7: the under-18 outcome of the age screen. Shown instead of the create form on this phone from then on. */
+@Composable
+private fun JoinYourFamilyScreen(ui: FamilyUi.SignedOut, vm: FamilyViewModel) {
+    Text(ChildCopy.JOIN_TITLE, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() }.testTag("join_your_family"))
+    Text(ChildCopy.JOIN_BODY, style = MaterialTheme.typography.bodyLarge)
+    Button(onClick = vm::showChildSetup, modifier = Modifier.testTag("have_setup_code")) { Text(ChildCopy.JOIN_HAVE_CODE) }
+    TextButton(onClick = { vm.showAuth(AuthMode.SIGN_IN) }, modifier = Modifier.testTag("go_sign_in")) { Text(ChildCopy.BACK_TO_SIGN_IN) }
+    Message(ui.message)
+    LegalLinksSection()
+}
+
+/** WP-A Slice 2: child setup with the parent's code (children.redeem). */
+@Composable
+private fun ChildSetupScreen(ui: FamilyUi.SignedOut, vm: FamilyViewModel) {
+    var code by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    Text(ChildCopy.SETUP_TITLE, style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("child_setup_title"))
+    Text(ChildCopy.SETUP_BODY)
+    OutlinedTextField(
+        value = code,
+        onValueChange = { code = it },
+        label = { Text(ChildCopy.SETUP_CODE) },
+        placeholder = { Text("ABCD-EFGH-JKMN-PQRS") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+        modifier = Modifier.fillMaxWidth().testTag("setup_code"),
+    )
+    OutlinedTextField(
+        value = email,
+        onValueChange = { email = it },
+        label = { Text("Email") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+        modifier = Modifier.fillMaxWidth().testTag("email"),
+    )
+    OutlinedTextField(
+        value = password,
+        onValueChange = { password = it },
+        label = { Text("Password") },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        modifier = Modifier.fillMaxWidth().testTag("password"),
+    )
+    Button(onClick = { vm.setupChild(code, email, password) }, enabled = !ui.busy, modifier = Modifier.testTag("setup_child")) { Text(ChildCopy.SETUP_BUTTON) }
+    TextButton(onClick = { vm.showAuth(AuthMode.SIGN_IN) }, modifier = Modifier.testTag("go_sign_in")) { Text(ChildCopy.BACK_TO_SIGN_IN) }
     if (ui.busy) Text("Working…", modifier = Modifier.testTag("busy"))
     Message(ui.message)
     LegalLinksSection()
@@ -243,14 +323,21 @@ private fun NameField(value: String, label: String, onChange: (String) -> Unit) 
 
 @Composable
 private fun UnverifiedScreen(ui: FamilyUi.Unverified, vm: FamilyViewModel) {
-    Text("Verify your email", style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("unverified"))
-    Text("We sent a link to ${ui.email}. Open it, then come back and tap \"I've verified\". You need a verified email to create or join a family.")
+    if (ui.child) {
+        Text(ChildCopy.CHILD_VERIFY_TITLE, style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("unverified"))
+        Text(ChildCopy.childVerifyBody(ui.email))
+    } else {
+        Text("Verify your email", style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("unverified"))
+        Text("We sent a link to ${ui.email}. Open it, then come back and tap \"I've verified\". You need a verified email to create or join a family.")
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = vm::checkVerified, modifier = Modifier.testTag("verified")) { Text("I've verified") }
         OutlinedButton(onClick = vm::resendVerification, modifier = Modifier.testTag("resend")) { Text("Resend") }
     }
-    Text("Have an invite? You can look at it now.", style = MaterialTheme.typography.titleSmall)
-    JoinEntry(vm, busy = false)
+    if (!ui.child) {
+        Text("Have an invite? You can look at it now.", style = MaterialTheme.typography.titleSmall)
+        JoinEntry(vm, busy = false)
+    }
     TextButton(onClick = vm::requestSignOut, modifier = Modifier.testTag("sign_out")) { Text("Sign out") }
     Message(ui.message)
     DeleteAccountEntry(vm)
@@ -261,6 +348,7 @@ private fun UnverifiedScreen(ui: FamilyUi.Unverified, vm: FamilyViewModel) {
 
 @Composable
 private fun NoFamilyScreen(ui: FamilyUi.NoFamily, vm: FamilyViewModel) {
+    if (ui.child) return ChildNoFamilyScreen(ui, vm)
     var familyName by remember { mutableStateOf("") }
     if (ui.conversion) {
         // BC-ELIG-01 Operation Yukon conversion (LEG-02B copy): only when the server says this account's
@@ -286,6 +374,34 @@ private fun NoFamilyScreen(ui: FamilyUi.NoFamily, vm: FamilyViewModel) {
     }
     Text(if (ui.conversion) Conversion.JOIN else "Join a family", style = MaterialTheme.typography.titleMedium)
     JoinEntry(vm, busy = ui.busy)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = vm::retryResolve, enabled = !ui.busy, modifier = Modifier.testTag("refresh")) { Text("Refresh") }
+        TextButton(onClick = vm::requestSignOut, modifier = Modifier.testTag("sign_out")) { Text("Sign out") }
+    }
+    if (ui.busy) Text("Working…", modifier = Modifier.testTag("busy"))
+    Message(ui.message)
+    DeleteAccountEntry(vm)
+    LegalLinksSection()
+}
+
+/** WP-A Slice 2: a child account never creates or joins a family itself (the server refuses it too). */
+@Composable
+private fun ChildNoFamilyScreen(ui: FamilyUi.NoFamily, vm: FamilyViewModel) {
+    Text(ChildCopy.CHILD_NO_FAMILY_TITLE, style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("child_no_family"))
+    Text(ChildCopy.CHILD_NO_FAMILY_BODY, style = MaterialTheme.typography.bodyLarge)
+    // WP-A Slice 4: rejoin with a new code from the guardian, on this same account.
+    var code by remember { mutableStateOf("") }
+    Text(ChildCopy.REJOIN_ENTRY, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+    Text(ChildCopy.REJOIN_BODY)
+    OutlinedTextField(
+        value = code,
+        onValueChange = { code = it },
+        label = { Text(ChildCopy.SETUP_CODE) },
+        singleLine = true,
+        enabled = !ui.busy,
+        modifier = Modifier.fillMaxWidth().testTag("rejoin_code"),
+    )
+    Button(onClick = { vm.rejoinFamily(code) }, enabled = !ui.busy && code.isNotBlank(), modifier = Modifier.testTag("rejoin_submit")) { Text(ChildCopy.REJOIN_BUTTON) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = vm::retryResolve, enabled = !ui.busy, modifier = Modifier.testTag("refresh")) { Text("Refresh") }
         TextButton(onClick = vm::requestSignOut, modifier = Modifier.testTag("sign_out")) { Text("Sign out") }
@@ -404,6 +520,7 @@ private fun InFamilyScreen(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
                 when (ui.page) {
                     FamilyPage.MEMBERS -> FamilyPageContent(ui, vm)
                     FamilyPage.INVITE -> InvitePage(ui, vm)
+                    FamilyPage.INVITE_CHILD -> InviteChildPage(ui, vm)
                     else -> SettingsPage(ui, vm)
                 }
                 Message(ui.message)
@@ -511,7 +628,7 @@ private fun SyncChip(view: FamilyView) {
 private fun BottomNav(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
     NavigationBar(containerColor = Color.White) {
         NavItem("Shopping", R.drawable.ic_nav_shopping, "page_list", ui.page == FamilyPage.LIST) { vm.showPage(FamilyPage.LIST) }
-        NavItem("Family", R.drawable.ic_nav_family, "page_members", ui.page == FamilyPage.MEMBERS || ui.page == FamilyPage.INVITE) {
+        NavItem("Family", R.drawable.ic_nav_family, "page_members", ui.page == FamilyPage.MEMBERS || ui.page == FamilyPage.INVITE || ui.page == FamilyPage.INVITE_CHILD) {
             vm.showPage(FamilyPage.MEMBERS)
         }
         NavItem("Settings", R.drawable.ic_nav_settings, "page_settings", ui.page == FamilyPage.SETTINGS) { vm.showPage(FamilyPage.SETTINGS) }
@@ -535,7 +652,95 @@ private fun FamilyPageContent(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
     MembersPage(ui, vm)
     if (ui.isOwner) {
         Button(onClick = { vm.showPage(FamilyPage.INVITE) }, modifier = Modifier.testTag("invite")) { Text("Invite someone") }
+        OutlinedButton(onClick = vm::showInviteChild, modifier = Modifier.testTag("invite_child")) { Text(ChildCopy.INVITE_CHILD) }
+        ChildrenSection(ui, vm)
     }
+}
+
+/** WP-A Slice 2, owner: the guardian's children, their status and the management actions. */
+@Composable
+private fun ChildrenSection(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
+    val children = ui.children ?: return
+    if (children.isEmpty()) return
+    Text(ChildCopy.YOUR_CHILDREN, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() }.testTag("your_children"))
+    children.forEach { c ->
+        val name = c.name ?: "Child"
+        Column(Modifier.fillMaxWidth().testTag("child:$name")) {
+            Text("$name (${ChildCopy.ageLabel(c.ageGroup)})", style = MaterialTheme.typography.bodyLarge)
+            Text(ChildCopy.status(c), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("child_status:$name"))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (c.canIssueCode) TextButton(onClick = { vm.issueChildCode(c) }, enabled = !ui.busy, modifier = Modifier.testTag("child_code:$name")) { Text(ChildCopy.NEW_CODE) }
+                if (c.canRemove) TextButton(onClick = { vm.requestChildAction(c, delete = false) }, enabled = !ui.busy, modifier = Modifier.testTag("child_remove:$name")) { Text(ChildCopy.REMOVE_ACCESS) }
+                if (c.canDelete) TextButton(onClick = { vm.requestChildAction(c, delete = true) }, enabled = !ui.busy, modifier = Modifier.testTag("child_delete:$name")) { Text(ChildCopy.DELETE_CHILD) }
+                if (c.reinvitable) TextButton(onClick = { vm.requestChildReinvite(c) }, enabled = !ui.busy, modifier = Modifier.testTag("child_reinvite:$name")) { Text(ChildCopy.INVITE_AGAIN) }
+            }
+        }
+    }
+}
+
+/** WP-A Slice 2: Invite your child (the five approved inputs), then the code to give the child. */
+@Composable
+private fun InviteChildPage(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
+    val context = LocalContext.current
+    val uri = LocalUriHandler.current
+    Text(ChildCopy.INVITE_CHILD, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() }.testTag("invite_child_title"))
+    val issued = ui.childCode
+    if (issued != null) {
+        val (name, result) = issued
+        val code = result.code
+        if (result.consentState != "GRANTED") {
+            Text(ChildCopy.pendingBody(name), modifier = Modifier.testTag("child_pending"))
+        } else if (code != null) {
+            Text(ChildCopy.codeTitle(name), style = MaterialTheme.typography.titleSmall)
+            Text(InviteCodes.format(code), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("child_setup_code"))
+            Text(if (result.rejoin) ChildCopy.REJOIN_CODE_HELP else ChildCopy.CODE_HELP)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { share(context, vm.childShareText(name, code, result.rejoin)) }, modifier = Modifier.testTag("share_child_code")) { Text("Share code") }
+                OutlinedButton(onClick = { copyToClipboard(context, ChildCopy.SETUP_CODE, InviteCodes.format(code)) }, modifier = Modifier.testTag("copy_child_code")) { Text("Copy code") }
+            }
+        }
+        TextButton(onClick = { vm.showPage(FamilyPage.MEMBERS) }, modifier = Modifier.testTag("child_done")) { Text("Done") }
+        return
+    }
+    var name by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var age by remember { mutableStateOf<String?>(null) }
+    var declared by remember { mutableStateOf(false) }
+    NameField(name, ChildCopy.CHILD_NAME) { name = it }
+    OutlinedTextField(
+        value = email,
+        onValueChange = { email = it },
+        label = { Text(ChildCopy.CHILD_EMAIL) },
+        supportingText = { Text(ChildCopy.CHILD_EMAIL_HINT) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+        modifier = Modifier.fillMaxWidth().testTag("child_email"),
+    )
+    Text(ChildCopy.AGE, style = MaterialTheme.typography.titleSmall)
+    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        for ((value, label) in listOf("CHILD_11_12" to ChildCopy.AGE_11_12, "TEEN_13_17" to ChildCopy.AGE_13_17)) {
+            Row(
+                Modifier.selectable(selected = age == value, onClick = { age = value }, role = Role.RadioButton).testTag("age:$value"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = age == value, onClick = null)
+                Text(label)
+            }
+        }
+    }
+    Text(ChildCopy.EXPLANATION, style = MaterialTheme.typography.bodyMedium)
+    TextButton(onClick = { runCatching { uri.openUri(ChildCopy.CHILD_NOTICE_URL) } }, modifier = Modifier.testTag("child_privacy")) { Text(ChildCopy.CHILD_NOTICE_LABEL) }
+    Row(
+        Modifier.toggleable(value = declared, onValueChange = { declared = it }, role = Role.Checkbox).testTag("guardian_declaration"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = declared, onCheckedChange = null)
+        Text(ChildCopy.declaration(name.trim()))
+    }
+    Button(onClick = { vm.inviteChild(name, email, age, declared) }, enabled = !ui.busy, modifier = Modifier.testTag("send_child_invite")) {
+        Text(ChildCopy.inviteButton(name.trim()))
+    }
+    if (ui.busy) Text("Working…", modifier = Modifier.testTag("busy"))
 }
 
 // ---- shopping (BC-UX-01) ---------------------------------------------------------------------
@@ -1003,6 +1208,15 @@ private fun share(context: Context, text: String) {
 
 @Composable
 private fun SettingsPage(ui: FamilyUi.InFamily, vm: FamilyViewModel) {
+    if (ui.isChild) {
+        // WP-A Slice 2: a child account changes no name, joins, starts or leaves no family (the server refuses too).
+        Text("Settings", style = MaterialTheme.typography.titleMedium)
+        Text(ChildCopy.CHILD_MANAGED, modifier = Modifier.testTag("child_managed"))
+        TextButton(onClick = vm::requestSignOut, modifier = Modifier.testTag("sign_out")) { Text("Sign out") }
+        DeleteAccountEntry(vm)
+        LegalLinksSection()
+        return
+    }
     var name by remember { mutableStateOf(vm.currentName ?: "") }
     Text("Settings", style = MaterialTheme.typography.titleMedium)
     NameField(name, "Your name") { name = it }
@@ -1106,6 +1320,58 @@ private fun DeleteAccountDialog(prompt: DeletePrompt, vm: FamilyViewModel) {
             }
         },
         dismissButton = { TextButton(onClick = vm::cancelDeleteAccount, enabled = !prompt.busy, modifier = Modifier.testTag("delete_cancel")) { Text("Cancel") } },
+    )
+}
+
+/** WP-A Slice 2: the guardian confirms with their password (both commands need a recent sign-in). */
+@Composable
+private fun ChildActionDialog(prompt: ChildActionPrompt, vm: FamilyViewModel) {
+    var password by remember { mutableStateOf("") }
+    val name = prompt.child.name ?: "your child"
+    AlertDialog(
+        onDismissRequest = vm::cancelChildAction,
+        modifier = Modifier.semantics { testTagsAsResourceId = true },
+        title = {
+            val t = when {
+                prompt.reinvite -> ChildCopy.reinviteTitle(name)
+                prompt.delete -> ChildCopy.deleteTitle(name)
+                else -> ChildCopy.removeTitle(name)
+            }
+            Text(t, modifier = Modifier.testTag("child_action_title"))
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    when {
+                        prompt.reinvite -> ChildCopy.reinviteBody(name)
+                        prompt.delete -> ChildCopy.deleteBody(name)
+                        else -> ChildCopy.removeBody(name, prompt.child.ageGroup == "CHILD_11_12")
+                    },
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(ChildCopy.YOUR_PASSWORD) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth().testTag("child_action_password"),
+                )
+                prompt.message?.let { Text(it, modifier = Modifier.testTag("child_action_message")) }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { vm.confirmChildAction(password) }, enabled = !prompt.busy, modifier = Modifier.testTag("child_action_confirm")) {
+                Text(
+                    when {
+                        prompt.reinvite -> ChildCopy.INVITE_AGAIN
+                        prompt.delete -> ChildCopy.DELETE_CHILD
+                        else -> ChildCopy.REMOVE_ACCESS
+                    },
+                )
+            }
+        },
+        dismissButton = { TextButton(onClick = vm::cancelChildAction, enabled = !prompt.busy, modifier = Modifier.testTag("child_action_cancel")) { Text("Cancel") } },
     )
 }
 
