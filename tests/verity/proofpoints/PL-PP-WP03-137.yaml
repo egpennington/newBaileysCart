@@ -1,0 +1,27 @@
+# New in WP-A family participation Slice 1 (spec r3; PL CM-WPA-FAMILY-IMPL-01, 2026-12-22; register v1.44).
+id: PL-PP-WP03-137
+name: "Child setup codes and redemption: single use, 48-hour life, 5-failure lock, reissue kills the old code, lease bound to the redeeming opId, orphan accounts deleted (never activated for another claimant), existing accounts never taken over, one generic answer, no credential stored or returned"
+feature: "backend/functions/src/commands/children.ts (children.redeem, children.issueCode), persistence/childRecords.ts"
+suite: PS-ACCESS-ISOLATION
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "WP-A family participation Slice 1 (backend foundations; local emulators; nothing deployed)"
+slice_coverage: "PARTIAL. Local D1/D2 with negative controls; FORGE and GAI pending; legal-dependent behaviour not finalized; no hosted change"
+preconditions:
+  - "develop@ec279e5 + the local WP-A candidate on feature/wp-a-legal-pages (not committed)"
+steps:
+  - "D2 emulator: generic SETUP_CODE_INVALID for unknown, ordinary-invitation and wrong-email codes; setup code refused by invites.accept; lock after 5; reissue; expiry; lease refusal and release; orphan deletion; same-opId replay keeps the password; email conflict leaves the existing account and the code untouched"
+  - "Negative controls NC-404, NC-405, NC-406, NC-407, NC-408, NC-417"
+  - "r5 reconciliation: D2 account provenance (uid, keyed email hash, creation after the claim, no committed data) before any deletion or UID_EXISTS continuation; three race-cleanup tests and the UID_EXISTS adoption test. Negative controls NC-422, NC-423, NC-427 (plus NC-404 to NC-408, NC-417 rerun in batch r2)"
+expected:
+  - "Every check passes; each negative control is caught through its own test and mutation-specific assertion, its file restored and confirmed by SHA-256, with the full log kept"
+evidence:
+  - "C:/dev/wp-a-evidence/slice1/"
+depths:
+  D1: "n/a"
+  D2: "PASS (local): emulator wpaFamily 30/30 after the r5 reconciliation (logs/emu-wpa-r3-attempt1.log; earlier 20/20 and 25/25 runs kept); full emulator regression 694/694 (logs/emu-full-r2-attempt1.log)"
+  D3: "NOT_RUN: Android Set up child account (Slice 2); inert-account adoption awaits legal L-4 (Slice 1 refuses every conflict)"
+  D4: "NOT_RUN: GAI review pending"
+status: "PARTIAL: local D1/D2 and supporting FORGE structural evidence only; FULL FORGE, GAI D4, hosted and physical-device verification NOT_RUN; nothing committed or deployed"

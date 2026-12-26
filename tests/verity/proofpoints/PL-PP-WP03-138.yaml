@@ -1,0 +1,28 @@
+# New in WP-A family participation Slice 1 (spec r3; PL CM-WPA-FAMILY-IMPL-01, 2026-12-22; register v1.44).
+id: PL-PP-WP03-138
+name: "Email ownership before access: child accounts are created emailVerified false; membership stays PENDING_VERIFICATION until children.activate with an email_verified token; the server never sets emailVerified true"
+feature: "backend/functions/src/commands/children.ts (children.activate), persistence/childRecords.ts (firebaseServerAuthPort)"
+suite: PS-ACCESS-ISOLATION
+risk: critical
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "WP-A family participation Slice 1 (backend foundations; local emulators; nothing deployed)"
+slice_coverage: "PARTIAL. Local D1/D2 with negative controls; FORGE and GAI pending; legal-dependent behaviour not finalized; no hosted change"
+preconditions:
+  - "develop@ec279e5 + the local WP-A candidate on feature/wp-a-legal-pages (not committed)"
+steps:
+  - "D2 emulator: teen happy path (unverified account, PENDING membership, activation refused without email_verified, ACTIVE after)"
+  - "Negative controls NC-401, NC-409"
+  - "Supporting: FORGE wp-a-family.test.mjs (no emailVerified: true anywhere in backend source); firestore.rules unchanged (canReadFamilyList requires email_verified and an ACTIVE member)"
+  - "r5 reconciliation: D11 a PENDING_VERIFICATION membership is denied list reads by the rules and every family command (items.add, members.list, invites.create) and shows no family in the session. Negative controls NC-430, NC-431"
+expected:
+  - "Every check passes; each negative control is caught through its own test and mutation-specific assertion, its file restored and confirmed by SHA-256, with the full log kept"
+evidence:
+  - "C:/dev/wp-a-evidence/slice1/"
+depths:
+  D1: "n/a"
+  D2: "PASS (local): emulator wpaFamily 30/30 after the r5 reconciliation (logs/emu-wpa-r3-attempt1.log; earlier 20/20 and 25/25 runs kept); full emulator regression 694/694 (logs/emu-full-r2-attempt1.log); rules tests in the full emulator regression 694/694 after r5 (logs/emu-full-r2-attempt1.log; 684/684 before)"
+  D3: "NOT_RUN: real verification-link delivery to a child inbox (hosted, Slice 2 D3)"
+  D4: "NOT_RUN: GAI review pending"
+status: "PARTIAL: local D1/D2 and supporting FORGE structural evidence only; FULL FORGE, GAI D4, hosted and physical-device verification NOT_RUN; nothing committed or deployed"

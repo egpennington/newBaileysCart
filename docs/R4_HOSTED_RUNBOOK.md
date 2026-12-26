@@ -239,3 +239,56 @@ No network or hosted project is needed. Per phone:
 3. Collect the `KEYSTORE securityLevel=…` evidence line (EncryptionIsolationTest): pass = `TRUSTED_ENVIRONMENT` or `STRONGBOX`. `SOFTWARE` is a finding, not a pass.
 4. DUR-4 (power loss during writes): there is no on-device harness for this yet; the existing DurabilityTest covers process death, not power loss. When the phones are available, CODI adds a debug-only write loop with a commit counter, the PL forces a power-off (hold the power button) during writes, and the recovery check after restart compares the database with the last acknowledged commit. A forced power-off is not a true battery pull; that limit is recorded with the result.
 5. Remove the test app afterwards (`adb uninstall` of the test packages).
+
+## 12. Child account operations (WP-A Slice 5; legally dependent, all OFF)
+
+Three operator tools follow the section 9 rules: the PL is the only operator, `npm run build` comes first, and hosted runs use the impersonated WP-D service accounts (`WPD_READONLY_SA`, `WPD_DESTRUCTIVE_SA`). A person's own credentials, Owner credentials and key files are refused. Everything is kept under the restricted root `C:\PenningtonLabs-Restricted\BaileysCart\PrivacyOperations\`, emails are prompted and never printed, and output is a code plus opaque references only.
+
+**None of the three is usable in production today.** Each refuses until its legal determination and a separate PL authorization: T-1 needs an enabled consent method (L-1, L-3, L-6), T-2 needs `PARENTAL_EXPORT_SUPPORT_ENABLED` (L-10), and T-3 needs `ADULTHOOD_SELF_RELEASE_ENABLED` (L-11).
+
+### 12.1 Evidence first
+
+Store the evidence before running a tool, in the restricted root as `<reference>.bc-evidence`:
+- T-1: the signed consent form.
+- T-2: the guardian's message quoting their request reference, received from the account's own email address.
+- T-3: your own adulthood verification record.
+
+The reference is 8 to 64 characters from A-Z, a-z, 0-9, `_` and `-`, and must name nobody. Only the reference reaches Firestore. A self-declared date of birth, or a waiting period that has passed, is **never** verification of adulthood. A reference is a label, never a credential: no reference authorizes anything on its own.
+
+### 12.2 The tools
+
+| Tool | Command | Identity | Result |
+|---|---|---|---|
+| T-1 record consent | `node scripts/ops/record-consent.mjs --project <id> --consent <consent ref> --method <method> --evidence <ref>`; `... reconcile --project <id> --operation <journal file>` | destructive (Firestore only); read-only (reconcile) | `GRANTED`, `ALREADY_GRANTED`, `EXPIRED`, `NOT_PENDING`, `METHOD_MISMATCH`, `NO_CONSENT`; operation journal |
+| T-2 support export | `node scripts/ops/child-export.mjs --project <id> --request <request ref> --evidence <ref> --out <restricted root>` (guardian email, then child email) | read-only | `EXPORTED` and a protected `<uuid>.bc-child-export.json`: exactly what `children.export` returns. Refused unless the request below is valid: `REQUEST_NOT_FOUND`, `REQUEST_EXPIRED`, `REQUEST_MISMATCH`, `REQUEST_ALREADY_FULFILLED`, `NOT_GUARDIAN_OF_CHILD`, `GUARDIAN_NOT_VERIFIED` |
+| T-3 adulthood support | `node scripts/ops/adulthood-support.mjs list --project <id>`; `... resolve --project <id> --decision RELEASE\|DECLINE --evidence <ref>` (account email twice); `... reconcile --project <id> --operation <journal file>` | read-only (list, reconcile), destructive (resolve) | `LISTED` with hashed references; `RELEASED` (basis `SUPPORT_REVIEWED`, evidence reference recorded), `DECLINED`, `NOT_IN_REVIEW`; operation journal |
+
+**T-2 request (CM-S5-02).** The guardian makes the request in the app (`children.requestSupportExport`). The request needs:
+- the guardian's verified email and a sign-in within the last 5 minutes (control of the account);
+- current guardianship of that one child (authority).
+
+It returns a request reference, valid for 72 hours, and a new request replaces the previous one. The guardian sends the reference from the account's email address, and you store that message as the evidence. The tool then checks, and refuses if any check fails:
+- the request on the guardian's account, unexpired and naming this child;
+- guardian authority, again, in the export transaction.
+
+Each request is answered once (`<request ref>.bc-export-request.lock`). Delivering the file to the guardian is a separate step that depends on L-10.
+
+The request names the child account (CM-S5-04). Deleting the child removes it from the guardian's account, and deleting the guardian removes it with the guardian's account. Either way the tool then refuses with `REQUEST_NOT_FOUND`. WP-D verify checks for a leftover request in V5r.
+
+**Operation journal (CM-S5-01).** T-1 and T-3 write the journal before they change anything: `<uuid>.bc-childops.json` (the intent) and the subject lock `<subject>.childops.lock`. The Firestore write carries the journal id. The tool then reads the record back and appends the resolution, and `remoteWrites` reads:
+- `OCCURRED` only when the readback shows this operation's own id;
+- `NONE` when the outcome changed nothing;
+- `NOT_OBSERVED` when the readback does not show the write.
+
+The journal is resolved, and the lock released, only when the outcome is certain: `OCCURRED` or `NONE` (CM-S5-03). A run that ends `ERROR` or `READBACK_MISMATCH` (exit 3, `reconcile: REQUIRED`) records what it saw and keeps the lock. So do exit 8 (`RESOLUTION_NOT_PERSISTED`) and an interrupted run. Further runs on that subject are refused with `SUBJECT_BUSY` until `reconcile` settles it.
+
+`reconcile` reads Firestore and adds to the journal; it changes nothing else:
+- it resolves `OCCURRED` when the readback shows this operation's id;
+- it resolves `NONE` (`NOT_APPLIED`) only when, at least one hour after the intent, the record is still in the state the write needed (a T-1 consent still `PENDING_VERIFICATION`; a T-3 account still a teen in `SUPPORT_REVIEW`) without this operation's id;
+- otherwise it answers `UNRESOLVED` with reason `NOT_SETTLED` (run it again after the hour) or `SUBJECT_CHANGED` (escalate to the Project Lead), and the lock stays.
+
+A resolved journal is never rewritten: a later reconcile adds an observation. Never delete a journal or a lock by hand.
+
+### 12.3 Retention cursors (MR-RT-1)
+
+When a child retention category is enabled (separately authorized), it reads one page per hourly tick after its cursor in `childRetentionCursors/{category}`. A cursor can name an account. Account deletion moves it to the preceding document, and `account-status verify` checks it (V5q).

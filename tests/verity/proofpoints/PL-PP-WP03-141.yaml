@@ -1,0 +1,27 @@
+# New in WP-A family participation Slice 1 (spec r3; PL CM-WPA-FAMILY-IMPL-01, 2026-12-22; register v1.44).
+id: PL-PP-WP03-141
+name: "WP-D integration: account deletion scrubs consent and setup-code records naming the account (as guardian, child or claimant); remainingReferences and verify (V5k to V5o) find any residue"
+feature: "backend/functions/src/persistence/accountDeletion.ts (scrubChildRecords, remainingReferences), ops/accountStatus.ts (V5k-V5o)"
+suite: PS-ACCESS-ISOLATION
+risk: high
+owner: CODI
+independent_reviewer: GAI
+level: integration
+slice: "WP-A family participation Slice 1 (backend foundations; local emulators; nothing deployed)"
+slice_coverage: "PARTIAL. Local D1/D2 with negative controls; FORGE and GAI pending; legal-dependent behaviour not finalized; no hosted change"
+preconditions:
+  - "develop@ec279e5 + the local WP-A candidate on feature/wp-a-legal-pages (not committed)"
+steps:
+  - "D2 emulator: remainingReferences empty after a child's deletion and after a guardian's deletion; consent skeleton keeps no uid, email hash or name"
+  - "Negative controls NC-414, NC-415, NC-420"
+  - "Supporting: FORGE wp-d.test.mjs pins (verify literals match the cleanup queries); unit wpdVerify coverage"
+expected:
+  - "Every check passes; each negative control is caught through its own test and mutation-specific assertion, its file restored and confirmed by SHA-256, with the full log kept"
+evidence:
+  - "C:/dev/wp-a-evidence/slice1/"
+depths:
+  D1: "PASS (local): unit full regression 577/577 after r5 (logs/unit-full-r3.log; earlier 576/576 and 574/576 kept)"
+  D2: "PASS (local): emulator wpaFamily 30/30 after the r5 reconciliation (logs/emu-wpa-r3-attempt1.log; earlier 20/20 and 25/25 runs kept); WP-D emulator suites in the full regression 694/694 after r5 (logs/emu-full-r2-attempt1.log; 684/684 before)"
+  D3: "NOT_RUN: hosted inspect/verify of a child or guardian; consent-record retention period (legal L-5)"
+  D4: "NOT_RUN: GAI review pending"
+status: "PARTIAL: local D1/D2 and supporting FORGE structural evidence only; FULL FORGE, GAI D4, hosted and physical-device verification NOT_RUN; nothing committed or deployed"

@@ -15,6 +15,7 @@ import { toRfc3339 } from "../domain/clock.js";
 import { buildSession } from "../domain/session.js";
 import type { IntegrityEvent, SessionData, StoredEntry } from "../domain/session.js";
 import { paths } from "../persistence/paths.js";
+import { isChildBand } from "../domain/ageBand.js";
 import type { Actor } from "./familiesCreate.js";
 
 export type { FamilySummary, SessionData } from "../domain/session.js";
@@ -47,7 +48,7 @@ export function accountGetSessionHandler(deps: SessionDeps) {
     const db = deps.db;
 
     // All reads come from one read-only snapshot (A1 §A1.5); logging waits until it is done.
-    const { built, nowMillis } = await db.runTransaction(
+    const { built, nowMillis, child } = await db.runTransaction(
       async (tx) => {
         const [user, ledger] = await tx.getAll(db.doc(paths.user(actor.uid)), db.doc(paths.trialLedger(actor.uid)));
         const edges = await tx.get(db.collection(paths.userMemberships(actor.uid)));
@@ -73,18 +74,30 @@ export function accountGetSessionHandler(deps: SessionDeps) {
             ownedFamilyId: user?.get("ownedFamilyId"),
             trialLedgerExists: ledger?.exists === true,
             eligibilityFacts: user?.get("eligibilityFacts"),
-            endedMembership: edges.docs.some((d) => d.get("state") !== "ACTIVE"),
+            // WP-A S1: a child's membership awaiting email verification has not ended.
+            endedMembership: edges.docs.some((d) => d.get("state") !== "ACTIVE" && d.get("state") !== "PENDING_VERIFICATION"),
             entries,
           },
           nowMillis,
         );
-        return { built, nowMillis };
+        // WP-A Slice 2: only a CHILD account gets a `child` block (adult sessions are unchanged). It tells the
+        // app to skip the name step (the guardian chose the name), to finish email verification and activate a
+        // PENDING_VERIFICATION membership, and to apply the child restrictions. No birth date exists to report.
+        const band = user?.get("ageBand");
+        const child = isChildBand(band)
+          ? {
+              ageGroup: band,
+              name: typeof user?.get("displayName") === "string" ? (user.get("displayName") as string) : null,
+              membership: entries.length > 0 ? "ACTIVE" : edges.docs.some((d) => d.get("state") === "PENDING_VERIFICATION") ? "PENDING_VERIFICATION" : "NONE",
+            }
+          : null;
+        return { built, nowMillis, child };
       },
       { readOnly: true },
     );
 
     for (const event of built.events) log(event);
     if (!built.ok) throw new DomainError("INTERNAL");
-    return successEnvelope(request.opId, toRfc3339(nowMillis), built.data);
+    return successEnvelope(request.opId, toRfc3339(nowMillis), child !== null ? { ...built.data, child } : built.data);
   };
 }

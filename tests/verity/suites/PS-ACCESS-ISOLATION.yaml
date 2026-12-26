@@ -44,3 +44,31 @@ proofpoints_in_bc_elig_01:
   - PL-PP-WP03-83 (partial)
 proofpoints_in_wp_d:
   - PL-PP-WP03-121 (partial)
+scope_note_wp_a_family_s1: "WP-A family participation Slice 1 (spec r3; PL CM-WPA-FAMILY-IMPL-01, 2026-12-22): server-controlled registration with the neutral age screen, the fail-closed parental consent state machine, child setup codes and redemption, email ownership before access, child-account restrictions, consent withdrawal with immediate revocation, and the WP-D deletion and verify integration. Backend only; local evidence; no consent method enabled; legal-dependent behaviour not finalized; FORGE and GAI D4 pending."
+proofpoints_in_wp_a_family_s1:
+  - PL-PP-WP03-135 (partial)
+  - PL-PP-WP03-136 (partial)
+  - PL-PP-WP03-137 (partial)
+  - PL-PP-WP03-138 (partial)
+  - PL-PP-WP03-139 (partial)
+  - PL-PP-WP03-140 (partial)
+  - PL-PP-WP03-141 (partial)
+  - PL-PP-WP03-142 (partial)
+scope_note_wp_a_family_s2: "WP-A family participation Slice 2 (CM-WPA-SLICE2-IMPL-01, PL authorization 2026-12-22): the Android registration with the neutral age screen and Join your family!, Invite your child, child setup with email verification before activation, parental management and the child restrictions, with a three-emulator D3 journey on the demo emulator (synthetic consent only). Local evidence; FORGE and GAI pending."
+proofpoints_in_wp_a_family_s2:
+  - PL-PP-WP03-143 (partial)
+  - PL-PP-WP03-144 (partial)
+  - PL-PP-WP03-145 (partial)
+scope_note_wp_a_family_s4: "WP-A family participation Slice 4 (CM-WPA-SLICE4-IMPL-01, PL authorization 2026-12-23): re-invitation and signed-in rejoin of an existing child account; parental access and export, the two-party and self adulthood paths (all OFF in production); the guardian-field deletion fix and verify V5p. Local evidence; FORGE and GAI pending."
+proofpoints_in_wp_a_family_s4:
+  - PL-PP-WP03-146 (partial)
+  - PL-PP-WP03-147 (partial)
+  - PL-PP-WP03-148 (partial)
+  - PL-PP-WP03-150 (partial)
+scope_note_wp_a_family_s5: "WP-A family participation Slice 5 (CM-WPA-SLICE5-IMPL-01, PL authorization 2026-12-23): operator tools T-1 record-consent, T-2 child-export (read-only) and T-3 adulthood-support on the WP-D operator pattern, all refused in production. Local evidence; FORGE and GAI pending."
+proofpoints_in_wp_a_family_s5:
+  - PL-PP-WP03-153 (partial)
+  - PL-PP-WP03-154 (partial)
+  - PL-PP-WP03-155 (partial)
+  - PL-PP-WP03-156 (partial)
+  - PL-PP-WP03-157 (partial)

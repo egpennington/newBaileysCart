@@ -6,6 +6,7 @@
  * - invites:               7 days after `expiresAt` (used or not: an accept needs now < expiresAt)
  * - confirmationTokens:    1 day after `expiresAt` (used or not: consuming needs an unexpired token)
  * - invitePreviewThrottles: 1 day after the window that follows the newest attempt (`updatedAt`)
+ * - publicThrottles (WP-A Slice 1): the same rule for the account.register / children.redeem windows
  * - idempotency:           at `retainUntil` (commit + 37 days). ON since RET-S7 (P-6 activation, PL
  *                          authorization 2026-12-16): see IDEMPOTENCY_CLEANUP_ENABLED.
  * - closed-family records: 400 days after the completed purge, only when all six D-4 conditions hold.
@@ -29,6 +30,7 @@ import type { BulkWriter, DocumentSnapshot, Firestore } from "firebase-admin/fir
 import { Timestamp } from "firebase-admin/firestore";
 import { notOfferedLiability } from "../billing/notOfferedProvider.js";
 import { PREVIEW_WINDOW_MS } from "../commands/invitesPreview.js";
+import { PUBLIC_WINDOW_MS } from "../persistence/childRecords.js";
 import type { Clock } from "../domain/clock.js";
 import { REDACTED_UID } from "../persistence/accountDeletion.js";
 import { paths } from "../persistence/paths.js";
@@ -58,7 +60,7 @@ export const LIFECYCLE_CLEANUP_BATCH = 25;
 /** Well inside the scheduled function's 300 s timeout, which the other tick steps share. */
 export const RETENTION_TIME_BUDGET_MS = 120_000;
 
-export type SweepCategory = "idempotency" | "invites" | "confirmationTokens" | "previewThrottles";
+export type SweepCategory = "idempotency" | "invites" | "confirmationTokens" | "previewThrottles" | "publicThrottles";
 
 /**
  * Every single-document category: the collection, its retention field and the delay after that field's
@@ -69,6 +71,7 @@ export const SWEEP_CATEGORIES: Readonly<Record<SweepCategory, { readonly collect
   invites: { collection: "invites", field: "expiresAt", afterMs: INVITE_DELETE_AFTER_EXPIRY_MS },
   confirmationTokens: { collection: "confirmationTokens", field: "expiresAt", afterMs: TOKEN_DELETE_AFTER_EXPIRY_MS },
   previewThrottles: { collection: "invitePreviewThrottles", field: "updatedAt", afterMs: PREVIEW_WINDOW_MS + THROTTLE_DELETE_AFTER_WINDOW_MS },
+  publicThrottles: { collection: "publicThrottles", field: "updatedAt", afterMs: PUBLIC_WINDOW_MS + THROTTLE_DELETE_AFTER_WINDOW_MS },
 };
 
 export interface SweepReport {
@@ -296,7 +299,7 @@ export interface RetentionReport {
 
 /** The categories the hourly tick runs. Idempotency is included while IDEMPOTENCY_CLEANUP_ENABLED (P-6) is on. */
 export function activeSweepCategories(idempotencyEnabled: boolean = IDEMPOTENCY_CLEANUP_ENABLED): SweepCategory[] {
-  return [...(idempotencyEnabled ? (["idempotency"] as const) : []), "invites", "confirmationTokens", "previewThrottles"];
+  return [...(idempotencyEnabled ? (["idempotency"] as const) : []), "invites", "confirmationTokens", "previewThrottles", "publicThrottles"];
 }
 
 export async function runRetentionWork(deps: RetentionDeps): Promise<RetentionReport> {

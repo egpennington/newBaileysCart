@@ -514,6 +514,10 @@ jobs:
       # R4a: the Hosting site is safe to serve (template mode; --deploy is run before deploying).
       - name: Hosting site (PL-PP-WP03-65)
         run: node scripts/check-hosting.mjs
+      # WP-A family participation Slice 2 (spec r5 D10): the app never creates a Firebase Auth account itself;
+      # every account is created by the server (account.register, children.redeem). Mandatory from Slice 2.
+      - name: No client account creation (PL-PP-WP03-142)
+        run: node scripts/check-no-client-signup.mjs
 
   # Always runs. Fails unless classify succeeded and the FULL-only jobs match the classified path.
   path-verdict:

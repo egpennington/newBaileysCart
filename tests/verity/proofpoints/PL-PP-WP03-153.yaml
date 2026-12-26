@@ -1,0 +1,28 @@
+# New in WP-A family participation Slice 5 (spec r10 §14; CM-WPA-SLICE5-IMPL-01, PL authorization 2026-12-23; register v1.48).
+id: PL-PP-WP03-153
+name: "T-1 record-consent: the operator consent-recording tool refuses any method that is not enabled before any SDK call (production enables none), requires the stored evidence file, uses the Firestore-only destructive identity and writes a protected receipt; the wrapper passes no test seam"
+feature: "backend/functions/src/ops/childOps.ts (runRecordConsent), scripts/ops/record-consent.mjs"
+suite: PS-ACCESS-ISOLATION
+risk: high
+owner: CODI
+independent_reviewer: GAI
+level: system
+slice: "WP-A family participation Slice 5 (local emulators; nothing deployed)"
+slice_coverage: "PARTIAL. Local evidence with synthetic consent, features and policies in tests only; production enables no consent method, none of the five legally dependent features and none of the seven retention categories; FORGE and GAI pending; legal L-1 to L-11 open"
+preconditions:
+  - "develop@ec279e5 + the reconciled Slice 1 candidate + Slices 2, 4 and 5, on feature/wp-a-legal-pages (not committed)"
+steps:
+  - "D2 emulator wpaSlice5.test.ts: 'T-1 record-consent' describe"
+  - "FORGE wp-a-family Slice 5 wrappers, defaults, gate-before-session, identities and evidence pins"
+  - "Negative controls NC-477, NC-478, NC-483"
+  - "Reconciliation CM-S5-01: T-1 now writes through the operation journal (PL-PP-WP03-156)"
+expected:
+  - "Every check passes; each negative control is caught through its own test and mutation-specific assertion, its file restored and confirmed, with the full log kept"
+evidence:
+  - "C:/dev/wp-a-evidence/slice5/"
+depths:
+  D1: "NOT_APPLICABLE"
+  D2: "PASS (local): wpaSlice5 T-1 tests"
+  D3: "NOT_APPLICABLE"
+  D4: "NOT_RUN: GAI review pending"
+status: "PARTIAL: local evidence only; FULL FORGE, GAI D4, hosted provisioning and O-1 to O-7 NOT_RUN; legally dependent behaviour disabled in production"

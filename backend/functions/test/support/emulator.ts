@@ -46,6 +46,11 @@ export class FakeClock implements Clock {
 
 export const newOpId = (): string => randomUUID();
 export const uniqueUid = (label: string): string => `${label}-${randomUUID().slice(0, 8)}`;
+/**
+ * A fresh synthetic password for an emulator-only test account (CM-WPA-PR69-REMEDIATION-01): generated at run
+ * time so no password literal is committed. Within the contract bounds (8-128 code points).
+ */
+export const testPassword = (): string => `pw-${randomUUID()}`;
 
 export async function expectDomainError(promise: Promise<unknown>, code: DomainErrorCode): Promise<DomainError> {
   try {
