@@ -161,7 +161,8 @@ describe('Slice 4: legally dependent features disabled in production (criteria 3
     }
     for (const fn of ['completeAdulthoodRequests', 'resolveAdulthoodSupport']) {
       const body = life.slice(life.indexOf(`export async function ${fn}(`));
-      assert.match(body.slice(0, 400), /if \(!featuresOf\(deps\)\.adulthoodSelfRelease\) return/, fn);
+      const start = body.indexOf('Promise<');
+      assert.match(body.slice(start, start + 300), /if \(!featuresOf\(deps\)\.adulthoodSelfRelease\) return/, fn);
     }
   });
   test('every child retention category is off and the hourly tick passes no override (criterion 37)', () => {
@@ -252,11 +253,12 @@ describe('Slice 5: operator tools and starvation-free retention', () => {
   test('CM-S5-01: the intent and lock precede the remote write; OCCURRED only on readback; the lock goes only after the resolution', () => {
     const j = ops.slice(ops.indexOf('async function journaled('), ops.indexOf('async function reconcile('));
     const at = (t) => { const i = j.indexOf(t); assert.ok(i > 0, t); return i; };
-    assert.ok(at('const op = beginOperation(s, io, clock, fields);') < at('outcome = await write(op.operationId);'), 'intent before the write');
-    assert.ok(at('outcome = await write(op.operationId);') < at('const rb = await readBack(s, op);'), 'readback after the write');
-    assert.ok(at('replaceOperation(s, io, op, next);') < at('releaseLock(s, op);'), 'lock released after the resolution');
+    assert.ok(at('const op = beginOperation(s, io, clock, fields);') < at('const call = () => write(op.operationId, () => {'), 'intent before the write');
+    assert.ok(at('outcome = await (seams.remoteOutcome ? seams.remoteOutcome(call) : call());') < at('rb = await readBack(s, op);'), 'readback after the write call returned');
+    assert.ok(at('await withJournal(s, io, seams, op.operationId,') < at('releaseLock(s, op);'), 'lock released after the journal change');
     assert.equal((strip(j).match(/remoteWrites: "OCCURRED"/g) ?? []).length, 1, 'OCCURRED only from a confirmed readback');
-    assert.match(j, /rb\.readback === "CONFIRMED"\n\s*\? \{ \.\.\.op, resolution: \{[^\n]*remoteWrites: "OCCURRED", readback: "CONFIRMED", basis: "READBACK" \} \}/);
+    assert.match(j, /rb\?\.readback === "CONFIRMED"\n\s*\? \{[^\n]*remoteWrites: "OCCURRED", readback: "CONFIRMED", basis: "READBACK" \}/);
+    assert.match(j, /: !queued\n\s*\? \{[^\n]*remoteWrites: "NONE"[^\n]*basis: "NO_WRITE_QUEUED" \}\n\s*: null;/, 'a run reaches NONE only when no attempt queued a write (CM-WPA-OPS-01)');
     const begin = ops.slice(ops.indexOf('function beginOperation('), ops.indexOf('function readOperation('));
     assert.ok(begin.indexOf('nodeFs.openSync(lock, "wx")') < begin.indexOf('writeProtected(s, io, `${operationId}${OPERATION_SUFFIX}`'), 'exclusive subject lock first');
     assert.match(begin, /if \(\(err as \{ code\?: string \}\)\.code === "EEXIST"\) throw new CliExit\(2, "SUBJECT_BUSY"/);
@@ -264,12 +266,14 @@ describe('Slice 5: operator tools and starvation-free retention', () => {
   test('CM-S5-03: an inconclusive run or reconcile keeps the journal unresolved and the lock held; reconcile reads Firestore only', () => {
     const j = ops.slice(ops.indexOf('async function journaled('), ops.indexOf('async function reconcile('));
     const at = (t) => { const i = j.indexOf(t); assert.ok(i > 0, t); return i; };
-    assert.match(j, /: \{ \.\.\.op, observations: \[\{ at: at\(\), by: "RUN", outcome: outcome === "ERROR" \? "ERROR" : "READBACK_MISMATCH", readback: "NOT_OBSERVED" \}\] \};/, 'an unconfirmed write is an observation, not a resolution');
-    assert.ok(at('if (resolution === null) {') < at('return 3;') && at('return 3;') < at('releaseLock(s, op);'), 'the inconclusive branch returns before the lock release');
+    assert.match(j, /current\.resolution === null && resolution !== null \? \{ \.\.\.current, resolution \} : \{ \.\.\.current, observations: \[\.\.\.current\.observations, seen\] \},/, 'an unconfirmed write is an observation, not a resolution; a resolved journal only gains it');
+    assert.ok(at('if (resolved === null) {') < at('return 3;') && at('return 3;') < at('releaseLock(s, op);'), 'the inconclusive branch returns before the lock release');
     assert.equal((j.match(/releaseLock\(/g) ?? []).length, 1);
     const r = ops.slice(ops.indexOf('async function reconcile('), ops.indexOf('// T-1 record-consent'));
-    assert.match(r, /: rb\.pristine && settled\n\s*\? \{ at, by: "RECONCILE", outcome: "NOT_APPLIED", remoteWrites: "NONE", readback: "NOT_OBSERVED", basis: "SETTLED_ABSENCE" \}\n\s*: null;/, 'NONE only from settled absence');
-    assert.match(r, /if \(resolution !== null\) releaseLock\(s, op\);/, 'the lock goes only with a conclusive resolution');
+    assert.equal((strip(r).match(/remoteWrites: "NONE"/g) ?? []).length, 1, 'reconcile has one NONE');
+    assert.match(r, /else if \(!rb\.pristine\) reason = "SUBJECT_CHANGED";\n\s*else if \(anchorMillis === null \|\| rb\.serverTimeMillis - anchorMillis < settleMs\) reason = "NOT_SETTLED";\n\s*else return \{[^\n]*remoteWrites: "NONE", readback: "NOT_OBSERVED", basis: "SETTLED_ABSENCE" \} \};/, 'NONE only from settled absence after the conclusion record');
+    assert.match(r, /if \(before\.resolution === null\) releaseLock\(s, after\);/, 'the lock goes only with a resolution made now');
+    assert.ok(r.indexOf('if (after.resolution === null) {') < r.indexOf('releaseLock('), 'an unresolved reconcile returns before any lock release');
     assert.match(r, /openSession\(a\["--project"\] \?\? "", "READ_ONLY", io\)/, 'reconcile is read-only in Firestore');
     assert.match(ops, /export const SETTLE_MS = 3_600_000;/);
     const rb = ops.slice(ops.indexOf('async function readBack('), ops.indexOf('/** Shared outer shape'));
@@ -286,12 +290,46 @@ describe('Slice 5: operator tools and starvation-free retention', () => {
   });
   test('CM-S5-01: T-1 and T-3 write only through the journal, with the operation id', () => {
     assert.equal((ops.match(/return journaled\(s, io, seams, head, /g) ?? []).length, 2);
-    assert.match(ops, /recordConsentGrant\(\{ db: s\.db, clock, consent: policy \}, consentRef, method, evidenceRef, operationId\)/);
-    assert.match(ops, /resolveAdulthoodSupport\(\{ db: s\.db, clock, [^\n]*\}, uid, decision, evidenceRef, operationId\)/);
+    assert.match(ops, /recordConsentGrant\(\{ db: s\.db, clock, consent: policy \}, consentRef, method, evidenceRef, operationId, onWriteQueued\)/);
+    assert.match(ops, /resolveAdulthoodSupport\(\{ db: s\.db, clock, [^\n]*\}, uid, decision, evidenceRef, operationId, onWriteQueued\)/);
     assert.equal((strip(ops).match(/recordConsentGrant\(|resolveAdulthoodSupport\(/g) ?? []).length, 2, 'no unjournaled call');
     assert.match(read(`${FN}/ops/recordConsent.ts`), /tx\.update\(ref, \{ state: "GRANTED", [^\n]*\.\.\.\(operationId !== null \? \{ operationId \} : \{\}\) \}\);/);
     const replace = ops.slice(ops.indexOf('function replaceOperation('), ops.indexOf('function releaseLock('));
     assert.match(replace, /throw new Error\("operation journal is append-only"\)/);
+  });
+  test('CM-WPA-OPS-01: settlement uses server read times only; NONE needs the run\'s conclusion record; journal changes are mutex-guarded', () => {
+    const rec = ops.slice(ops.indexOf('async function reconcile('), ops.indexOf('// T-1 record-consent'));
+    assert.match(rec, /rb\.serverTimeMillis - anchorMillis < settleMs/, 'settlement compares Firestore read times');
+    assert.doesNotMatch(ops, /Date\.parse\(op\.intentAt\)|intentAt\) >= SETTLE_MS/, 'never the operator clock against the intent');
+    assert.doesNotMatch(rec, /clock\.nowMillis\(\)\s*-/, 'no wall-clock subtraction in reconcile');
+    assert.match(rec, /if \(!concluded\) reason = "NO_CONCLUSION_EVIDENCE";/, 'no NONE without the run\'s conclusion record');
+    const anchor = ops.slice(ops.indexOf('function settlementAnchor('), ops.indexOf('async function reconcile('));
+    assert.match(anchor, /o\.by === "RUN" && o\.concluded === true/);
+    const rb = ops.slice(ops.indexOf('async function readBack('), ops.indexOf('/** Shared outer shape'));
+    assert.equal((rb.match(/serverTimeMillis = d\.readTime\.toMillis\(\);/g) ?? []).length, 2, 'server time from the snapshot read time');
+    assert.equal((strip(ops).match(/replaceOperation\(/g) ?? []).length, 2, 'one definition and one call, inside withJournal');
+    const wj = ops.slice(ops.indexOf('async function withJournal('), ops.indexOf('/** Shared outer shape'));
+    assert.match(wj, /nodeFs\.openSync\(mutex, "wx"\)/, 'exclusive mutex');
+    assert.match(wj, /const current = readOperation\(s, io, operationPath\(s, operationId\)\);\n\s*const next = await change\(current\);\n\s*if \(next !== null\) replaceOperation\(s, io, current, next\);/, 'the change is derived from, and checked against, the copy re-read inside the mutex');
+    assert.doesNotMatch(ops, /forceNone|manualUnlock|--force/, 'Alternative A: no override');
+  });
+  test('GAI-WPA-01: only the journaled writers set an operation marker, each calls onWriteQueued before queuing, and no user or consent document is fully overwritten without its data', () => {
+    const files = fs.readdirSync(path.join(root, FN), { recursive: true }).map(String).filter((f) => f.endsWith('.ts'));
+    const writers = files.filter((f) => /\b(adulthoodOperationId|operationId)\s*[:}]/.test(strip(read(`${FN}/${f}`))) && !/^ops[\\/](childOps|boundDeletion|accountStatus|statusCli)\.ts$/.test(f));
+    assert.deepEqual(writers.map((f) => f.replace(/\\/g, '/')).sort(), ['commands/childLifecycle.ts', 'ops/recordConsent.ts'], 'marker writers');
+    for (const f of files) assert.doesNotMatch(read(`${FN}/${f}`), /(adulthoodOperationId|[^.]operationId)\s*:\s*(FieldValue\.delete\(\)|null)/, `${f}: never clears a marker`);
+    const consent = read(`${FN}/ops/recordConsent.ts`);
+    assert.equal((consent.match(/onWriteQueued\?\.\(\);\n\s*tx\.update\(/g) ?? []).length, 2, 'T-1: before both writes');
+    const life = read(`${FN}/commands/childLifecycle.ts`);
+    const sup = life.slice(life.indexOf('export async function resolveAdulthoodSupport('));
+    assert.ok(sup.indexOf('onWriteQueued?.();') > 0 && sup.indexOf('onWriteQueued?.();') < sup.indexOf('tx.update(') && sup.indexOf('onWriteQueued?.();') < sup.indexOf('writeRelease('), 'T-3: before any write');
+    const fullSets = [];
+    for (const f of files) {
+      const src = read(`${FN}/${f}`);
+      for (const m of src.matchAll(/tx\.set\(\s*db\.doc\(paths\.(user|consent)\([^)]*\)\),([^;]*);/g)) if (!/\{ merge: true \}/.test(m[2])) fullSets.push(`${f.replace(/\\/g, '/')}:${m[2].trim().slice(0, 40)}`);
+    }
+    assert.deepEqual(fullSets.sort(), ['commands/accountDelete.ts:userData)', 'commands/children.ts:{ ...(userSnap?.exists ? userSnap.data()', 'persistence/lifecycleStore.ts:{\n    ...w.userData,\n    ownedFamilyId: '], 'the only full user-document writes keep the existing data');
+    assert.match(read(`${FN}/commands/accountDelete.ts`), /const userData = \{ \.\.\.\(user\?\.exists \? user\.data\(\) : \{\}\), accountDeletionRequestedAt: now \};/);
   });
   test('CM-S5-02: the request callable checks its flag first, then verified email, recent sign-in and guardian authority', () => {
     const h = access.slice(access.indexOf('export function childrenRequestSupportExportHandler('));

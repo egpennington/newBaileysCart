@@ -72,3 +72,7 @@ proofpoints_in_wp_a_family_s5:
   - PL-PP-WP03-155 (partial)
   - PL-PP-WP03-156 (partial)
   - PL-PP-WP03-157 (partial)
+scope_note_wp_a_ops_01: "CM-WPA-OPS-01 (PL CM-WPA-OPS-01-IMPL, 2026-12-26): conclusive T-1 and T-3 outcomes on Firestore server time, the run's durable conclusion record and a mutex-guarded append-only journal (Alternative A); GAI-WPA-01 marker preservation. Local evidence; FORGE and GAI pending."
+proofpoints_in_wp_a_ops_01:
+  - PL-PP-WP03-158 (partial)
+  - PL-PP-WP03-159 (partial)

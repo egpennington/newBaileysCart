@@ -1,5 +1,6 @@
 # New in the WP-A Slice 5 reconciliation (spec r11 §14.5; CipherMuse CM-WPA-SLICE5-REVIEW-01; register v1.49).
 # Extended by CM-S5-03 (spec r12 §14.6; CipherMuse CM-WPA-SLICE5-FINAL-01; register v1.50).
+# Settlement, conclusion evidence and journal concurrency corrected by CM-WPA-OPS-01: see PL-PP-WP03-158 (register v1.51).
 id: PL-PP-WP03-156
 name: "CM-S5-01 durable operator audit trail: T-1 and T-3 write an exclusive subject lock and the operation intent before any remote write; the write carries the operation id; remoteWrites is OCCURRED only on a confirming readback; the resolution is appended atomically (append-only); an interrupted run keeps intent and lock, refuses reruns (SUBJECT_BUSY) and is resolved by reconcile; CM-S5-03: the journal is resolved and the lock released only on a conclusive OCCURRED or NONE; an inconclusive run (ERROR, READBACK_MISMATCH) or reconcile keeps the journal unresolved and the lock held; reconcile is read-only in Firestore and append-only, and resolves NONE only for a subject still in its pre-write state after SETTLE_MS"
 feature: "backend/functions/src/ops/childOps.ts (beginOperation, journaled, readBack, replaceOperation, reconcile), ops/recordConsent.ts, commands/childLifecycle.ts (resolveAdulthoodSupport)"

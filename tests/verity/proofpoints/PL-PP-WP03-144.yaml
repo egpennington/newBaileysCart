@@ -24,4 +24,4 @@ depths:
   D2: "PASS (local): see steps"
   D3: "PASS (local, three Android emulators + Emulator Suite, synthetic consent): journeys/run3/result.json 22/22 (runs 1 and 2 kept: a warm-up HTTP timeout and a journey-script tab error, both before any app fault)"
   D4: "NOT_RUN: GAI review pending"
-status: "PARTIAL: local D1-D3 only; physical phones, TalkBack, hosted verification, FULL FORGE and GAI D4 NOT_RUN; customer copy pending PL approval"
+status: "PARTIAL: local D1-D3 only; physical phones, TalkBack, hosted verification, FULL FORGE and GAI D4 NOT_RUN; customer copy PL-approved (CM-WPA-SLICE2-CLOSE-02; GAI-WPA-02)"

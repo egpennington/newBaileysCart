@@ -10,6 +10,8 @@
  *   - `evidenceRef` is an opaque operator reference (restricted-storage file id), never personal data.
  *   - `operationId` (Slice 5, CM-S5-01): the operator tool's journal id, written with every state change so the
  *     tool can read back whether its own write landed.
+ *   - `onWriteQueued` (CM-WPA-OPS-01): called before any write is queued, in every transaction attempt, so the tool
+ *     knows whether its call could have written anything at all.
  * Output names nothing: only the outcome.
  */
 import type { Firestore } from "firebase-admin/firestore";
@@ -29,6 +31,7 @@ export async function recordConsentGrant(
   method: ConsentMethod,
   evidenceRef: string,
   operationId: string | null = null,
+  onWriteQueued: (() => void) | null = null,
 ): Promise<RecordConsentOutcome> {
   if (!EVIDENCE_REF.test(evidenceRef)) throw new Error("evidenceRef must be an opaque reference (8-64 of A-Z a-z 0-9 _ -)");
   if (!/^[A-Za-z0-9]{20}$/.test(consentId)) throw new Error("not a consent reference");
@@ -44,9 +47,11 @@ export async function recordConsentGrant(
     if (state !== "PENDING_VERIFICATION") return "NOT_PENDING";
     const expiresAt = consent.get("expiresAt");
     if (!(expiresAt instanceof Timestamp) || nowMillis >= expiresAt.toMillis()) {
+      onWriteQueued?.();
       tx.update(ref, { state: "EXPIRED", ...(operationId !== null ? { operationId } : {}) });
       return "EXPIRED";
     }
+    onWriteQueued?.();
     tx.update(ref, { state: "GRANTED", grantedAt: Timestamp.fromMillis(nowMillis), evidenceRef, expiresAt: null, ...(operationId !== null ? { operationId } : {}) });
     return "GRANTED";
   });
