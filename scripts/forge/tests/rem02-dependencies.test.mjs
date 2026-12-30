@@ -1,6 +1,6 @@
 // BC-SEC-NPM-REM02 (PL authorization 2026-12-08): the permanent tar remediation, pinned.
 //
-// tar 7 is replaced by tar 8.1.5 (npm override). tar 8 removed the streaming extract that node-gyp
+// tar 7 is replaced by tar 8 (npm override; 8.1.5, then 8.1.6 under BC-SEC-TAR-01 for GHSA-2h56-6pjq-xv8m). tar 8 removed the streaming extract that node-gyp
 // 13.1.0 uses (GEP Track 1; REM02 experiment variant A), so node-gyp must leave the tree. Its only
 // route was re2, an OPTIONAL dependency of superstatic (the firebase-tools Hosting emulator), which
 // catches a failed require('re2') and uses JavaScript RegExp. re2 is therefore replaced by a local,
@@ -8,7 +8,7 @@
 //
 // These tests pin every part of that, so none of it can drift silently:
 //   - package.json: the exact overrides and the stub dev dependency; nothing in production;
-//   - the lockfile: one tar, exactly 8.1.5, dev-only; no node-gyp; re2 is a link to the stub;
+//   - the lockfile: one tar, exactly 8.1.6, dev-only; no node-gyp; re2 is a link to the stub;
 //   - the stub: no dependencies, no scripts, no binaries, a unique name, an index that only throws;
 //   - production isolation: nothing REM02 touches is reachable from the production dependencies;
 //   - the RegExp fallback: superstatic reports re2 unavailable, glob matching works, and no
@@ -31,8 +31,8 @@ const STUB_DIR = 'backend/functions/stubs/re2';
 const STUB_NAME = '@penningtonlabs/re2-absent';
 
 describe('REM02: package.json', () => {
-  test('overrides pin tar to exactly 8.1.5 and point re2 at the root stub dependency', () => {
-    assert.equal(PKG.overrides.tar, '8.1.5', 'exact version, no range');
+  test('overrides pin tar to exactly 8.1.6 and point re2 at the root stub dependency', () => {
+    assert.equal(PKG.overrides.tar, '8.1.6', 'exact version, no range');
     assert.equal(PKG.overrides.re2, '$re2');
   });
   test('the stub is a development dependency only', () => {
@@ -47,12 +47,12 @@ describe('REM02: package.json', () => {
 
 describe('REM02: lockfile', () => {
   const keys = Object.keys(P);
-  test('exactly one tar, version 8.1.5, development-only, from the npm registry', () => {
+  test('exactly one tar, version 8.1.6, development-only, from the npm registry', () => {
     const tars = keys.filter(k => k === 'node_modules/tar' || k.endsWith('/node_modules/tar'));
     assert.deepEqual(tars, ['node_modules/tar']);
-    assert.equal(P['node_modules/tar'].version, '8.1.5');
+    assert.equal(P['node_modules/tar'].version, '8.1.6');
     assert.equal(P['node_modules/tar'].dev, true);
-    assert.equal(P['node_modules/tar'].resolved, 'https://registry.npmjs.org/tar/-/tar-8.1.5.tgz');
+    assert.equal(P['node_modules/tar'].resolved, 'https://registry.npmjs.org/tar/-/tar-8.1.6.tgz');
     assert.match(P['node_modules/tar'].integrity, /^sha512-/);
   });
   test('node-gyp, nan and install-artifact-from-github are gone', () => {
