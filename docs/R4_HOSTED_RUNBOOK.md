@@ -85,7 +85,7 @@ Expected bill at two phones: $0 to $2 a month.
 1. Create project `penningtonlabs-baileyscart` (if refused, stop: R4b changes the ID under PL approval). Do not enable Google Analytics.
 2. Upgrade to Blaze on the approved billing account. Create the budget: $10/month, alerts 50/90/100%.
 3. Firestore: create the default database, **Native mode, location `us-central1`** (permanent).
-4. Authentication: enable Email/Password only. Turn on email enumeration protection. Set the email templates' app name to "Bailey's Cart". **Mandatory (PL, 2026-12-08): Settings > User actions: "Enable delete" OFF, "Enable create (sign-up)" ON.** Direct client deletion would bypass `account.delete`: no revocation, an owned family left unclosed, no durable deletion record, no cleanup. The app never deletes Auth users itself; the backend uses the Admin SDK, which this setting does not affect. Verify with the Identity Toolkit admin config (`GET https://identitytoolkit.googleapis.com/admin/v2/projects/penningtonlabs-baileyscart/config`, as the PL): expect `client.permissions.disabledUserDeletion: true` and no `disabledUserSignup: true`. Record the response in the evidence.
+4. Authentication: enable Email/Password only. Turn on email enumeration protection. Set the email templates' app name to "Bailey's Cart". **Mandatory: Settings > User actions: "Enable delete" OFF and "Enable create (sign-up)" OFF.** The PL's 2026-12-08 setting had sign-up ON. WP-A replaced it: accounts are created only by the server (`account.register`, and `children.redeem` for a consent-bound child), so direct client sign-up would bypass the age screen (WP-A specification r13 §3.5; TB-1). Sign-up was turned OFF on 2026-12-31 (register v1.52, HOSTED-S4). Direct client deletion would bypass `account.delete`: no revocation, an owned family left unclosed, no durable deletion record, no cleanup. The app never deletes Auth users itself; the backend uses the Admin SDK, which this setting does not affect. Verify with the Identity Toolkit admin config (`GET https://identitytoolkit.googleapis.com/admin/v2/projects/penningtonlabs-baileyscart/config`, as the PL): expect `client.permissions.disabledUserSignup: true`, `client.permissions.disabledUserDeletion: true` and `emailPrivacyConfig.enableImprovedEmailPrivacy: true`. Record the response in the evidence, with the API key value redacted.
 5. Project settings > Add app > Android, package `com.penningtonlabs.baileyscart`; add the **Play app-signing** SHA-256. Do **not** download `google-services.json` into any worktree (the guard fails on it); read the app ID and API key from the console instead.
 6. App Check > Apps > Android: Play Integrity provider. Set the strict policy (P5): app recognized by Play, device integrity required. **As configured (2026-12-08):** PLAY_RECOGNIZED + **LICENSED** + device integrity, token TTL 1 hour, no debug tokens. LICENSED is stricter than P5: only installs acquired through Play pass, so testers must install from the Play testing link. Play Integrity quota is 10,000 standard requests a day. If linking fails with "project not found", the Play Console account needs a role on the Cloud project. On 2026-12-08 it was given Owner; review it after provisioning (keep one break-glass Owner, 2-step verification on both).
 7. Play Console > App integrity > Play Integrity API: link the Google Cloud project.
@@ -95,7 +95,12 @@ Expected bill at two phones: $0 to $2 a month.
 
 ## 5. Deploy (PL runs it, logged in as themself)
 
-From a clean checkout of the merged R4b commit:
+From a clean checkout of the merged commit approved for deployment:
+
+**Before the first functions deployment (register v1.52, HOSTED-S5):**
+- The secrets `ELIG_HMAC_K1` and `CHILD_EMAIL_HMAC_K1` must exist, or the deployment fails (`index.ts` declares both). Each is a separate Secret Manager secret with one version of at least 32 random bytes, base64-encoded, and two different values. Create them directly in Secret Manager (console or `gcloud`), **without** the `firebase-managed` label. Never use `firebase functions:secrets:set` or `functions:secrets:prune`: they destroy unreferenced versions of labelled secrets. Both were created on 2026-12-31.
+- At the deployment gate, confirm the functions' runtime service account. Then grant it `secretAccessor` on these two secrets only, and record it in the readiness attestation.
+- If a backend is already deployed, follow the ordered sequence in `docs/specs/RET-S7_DEPLOYMENT_SEQUENCE.md` instead of a single functions deployment.
 
 ```bash
 cd backend/functions && npm ci && npm run build && cd ..
@@ -112,7 +117,7 @@ After any deployment, rollback, IAM change or index change: **invalidate the WP-
 
 ## 6. Verify the deployment (PL-PP-WP03-63)
 
-- `firebase functions:list --project penningtonlabs-baileyscart`: exactly the 19 callables and 2 scheduled functions, all `us-central1`, Node 22.
+- `firebase functions:list --project penningtonlabs-baileyscart`: exactly the 38 callables and 2 scheduled functions (as of develop@e8ddf49; `r4aHosted.test.ts` pins the count), all `us-central1`, Node 22.
 - Cloud Scheduler: two jobs, UTC, "every 15 minutes" and "every 60 minutes", retry count 0.
 - Firestore rules in the console equal `backend/firestore.rules` at the deployed commit (compare SHA-256 of the text).
 - A callable request without an App Check token is rejected (`curl` with an ID token only: HTTP 401).
@@ -125,7 +130,7 @@ After any deployment, rollback, IAM change or index change: **invalidate the WP-
 
 | Surface | Mode | Acceptance |
 |---|---|---|
-| Callables (all 19) | **Enforced in code from the first deployment** (`enforceAppCheck: true` outside the demo emulator) | Request without a token rejected (section 6) |
+| Callables (all 38) | **Enforced in code from the first deployment** (`enforceAppCheck: true` outside the demo emulator) | Request without a token rejected (section 6) |
 | Firestore (direct list reads) | Start in **monitoring**: console metrics only, unverified requests still allowed. **Temporary.** | Enforce after both phones show only verified requests; acceptance = a read without a valid token fails |
 | Authentication | Same staging as Firestore, if App Check enforcement is available for the project's Auth configuration | As Firestore |
 
@@ -163,7 +168,10 @@ A `delete-account` result, a missing Auth account or a missing deletion record i
 ### 9.2 Before the first case (separately authorized; hosted obligations O-1 to O-7)
 
 - The read-only service account (`WPD_READONLY_SA`) and the destructive service account (`WPD_DESTRUCTIVE_SA`) exist and are verified. Use them by impersonation only; a key file, your own credentials or Owner credentials are refused.
+  - Provisioned 2026-12-31 (register v1.52, HOSTED-S6): `wpd-readonly@penningtonlabs-baileyscart.iam.gserviceaccount.com` (Cloud Datastore Viewer, Firebase Authentication Viewer) and `wpd-destructive@penningtonlabs-baileyscart.iam.gserviceaccount.com` (Cloud Datastore User, Firebase Authentication Admin). Both are keyless, and Service Account Token Creator is granted to the PL on each account only. Impersonation needs the IAM Service Account Credentials API (enabled).
+  - **Still open:** the identity checks under impersonation (O-1, O-7), and impersonation exclusivity. The Firebase Admin SDK account has a project-wide Token Creator binding that Firebase created, so it can also mint tokens for both accounts (HOSTED-S6-EXCL).
 - The restricted storage root `C:\PenningtonLabs-Restricted\BaileysCart\PrivacyOperations\` exists, is EFS-encrypted, and grants only you and SYSTEM. It is outside any repository and any sync or backup folder.
+  - Created 2026-12-31 (register v1.52, HOSTED-S7): owner the PL's Windows user, inheritance disabled, Full control for the PL and SYSTEM only, EFS with no recovery agent. The EFS key is backed up offline. The tools' own ACL and EFS checks against it are still to run (O-2, OBS-WPD-4).
 - Both collection-group indexes are READY (DS-1). The historical remediation finished with a closing dry-run reporting `"clean": true` (DS-3).
 - Run the tools from a clean checkout of **exactly the deployed commit**, with `cd backend/functions && npm ci && npm run build`.
 - Record the readiness attestation `readiness.bc-wpd.json` in the restricted root (section 9.6).
