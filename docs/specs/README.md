@@ -53,3 +53,11 @@
 | `BC-DEL-02_MEMBERSHIP_ATTRIBUTION_CONTRACT_NOTE.md` | **Controlled note**, written by CODI from the PL-ratified decisions F1-D1 to F1-D4 (2026-12-18). Effective only when BC-DEL-02 is verified and merged. `invites.accept` stops storing `invitedBy`. The A3-PLAY R2 §4 requirement ("Other members' `invitedBy` naming the account → Set to `null`") is met on both membership documents. Includes deployment sequence DS-1 to DS-4. Updated for PL R02-D1/D2 (2026-12-19): remediation covers every attributed reverse edge and member document; DS-1 needs both collection-group indexes READY; DS-3 ends with a closing dry-run that must report zero. | — |
 
 - `BC-PLAY-READY-01_A3-PLAY_R2_CONTRACT_AMENDMENT.md` stays byte-identical: its §4 requirement is unchanged.
+
+## WP-A family participation
+
+| File | Status | SHA-256 |
+|---|---|---|
+| `WP_A_FAMILY_PARTICIPATION_SPECIFICATION.md` | **Revision r13**, the consolidated WP-A family participation specification (GEP-001; CipherMuse reviews through CM-WPA-OPS-01). Copied byte-for-byte from the working draft; earlier revisions r1 to r12 stay in the WP-A evidence archive. Implemented by PRs #71 and #75. Legally dependent behaviour stays disabled pending L-1 to L-11 (§6). | `b1716d99deb821047c7c099b421ae6e441df49d0f46bf7e5c9f01112d7d5cba1` |
+
+- Its revision notes call it "local, not committed": that predates this copy. Recorded in `docs/decisions/DECISION_REGISTER.md` v1.52 (SPEC-R13).
