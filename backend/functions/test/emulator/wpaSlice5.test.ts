@@ -16,12 +16,13 @@ import type { DocumentReference } from "firebase-admin/firestore";
 import { FakeBillingProvider } from "../../src/billing/fakeProvider.js";
 import { SUPPORT_REQUEST_TTL_MS, childrenExportHandler, childrenRequestSupportExportHandler } from "../../src/commands/childAccess.js";
 import { accountRequestAdulthoodHandler, childrenObjectAdulthoodHandler, completeAdulthoodRequests } from "../../src/commands/childLifecycle.js";
-import { childrenActivateHandler, childrenInviteHandler, childrenIssueCodeHandler, childrenRedeemHandler } from "../../src/commands/children.js";
+import { accountDeleteHandler } from "../../src/commands/accountDelete.js";
+import { childrenActivateHandler, childrenInviteHandler, childrenIssueCodeHandler, childrenRedeemHandler, childrenWithdrawHandler } from "../../src/commands/children.js";
 import type { ChildrenDeps } from "../../src/commands/children.js";
 import { familiesCreateHandler } from "../../src/commands/familiesCreate.js";
 import { emulatorChildEmailKeyRing } from "../../src/eligibility/childEmailKeys.js";
 import { emulatorKeyRing } from "../../src/eligibility/keys.js";
-import { SETTLE_MS, runAdulthoodSupport, runChildExport, runRecordConsent } from "../../src/ops/childOps.js";
+import { JOURNAL_LOCK_SUFFIX, SETTLE_MS, runAdulthoodSupport, runChildExport, runRecordConsent } from "../../src/ops/childOps.js";
 import type { ChildOpsSeams } from "../../src/ops/childOps.js";
 import { PromptAbortedError } from "../../src/ops/promptInput.js";
 import { recordConsentGrant } from "../../src/ops/recordConsent.js";
@@ -609,7 +610,7 @@ describe("CM-S5-01 operation journal", () => {
     assert.deepEqual([op2["operationId"], op2["intentAt"], op2["resolution"], op2["observations"].length], [op["operationId"], op["intentAt"], null, 2], "identity and evidence kept; the reconcile only appended");
     assert.equal(rootFiles(".childops.lock").length, 1, "the lock is still held");
   });
-  test("a write that did not land is resolved NONE only by a reconcile after the settle period, with the subject still in its pre-write state (CM-S5-03)", async () => {
+  test("a write that did not land is resolved NONE only by a reconcile after the settle period of SERVER time, with the subject still in its pre-write state (CM-S5-03, CM-WPA-OPS-01)", async () => {
     const consentRef = await pendingConsent();
     evidence("form-0105-abc");
     const revert: ChildOpsSeams = {
@@ -623,15 +624,20 @@ describe("CM-S5-01 operation journal", () => {
     const r = await recordConsent(consentRef, "form-0105-abc", revert);
     assert.deepEqual([r.code, r.out["result"], r.out["reconcile"]], [3, "READBACK_MISMATCH", "REQUIRED"]);
     const name = String(r.out["operation"]);
-    const reconcile = () => support(["reconcile", "--project", PROJECT, "--operation", path.join(root, name)], [], { clock }, runRecordConsent);
-    clock.advance(SETTLE_MS - 1);
-    const early = await reconcile();
+    const runObs = journal(name)["observations"][0];
+    assert.deepEqual([runObs["by"], runObs["concluded"], runObs["writeQueued"], typeof runObs["serverTime"]], ["RUN", true, true, "string"], "the run durably records that its call concluded, and the server time");
+    const SETTLE = 1500;
+    const reconcile = (seams: ChildOpsSeams) => support(["reconcile", "--project", PROJECT, "--operation", path.join(root, name)], [], seams, runRecordConsent);
+    clock.advance(30 * DAY); // OPS-01: a forward jump of the operator's clock settles nothing
+    const jumped = await reconcile({ clock });
+    assert.deepEqual([jumped.code, jumped.out["result"], jumped.out["reason"], rootFiles(".childops.lock").length], [3, "UNRESOLVED", "NOT_SETTLED", 1], "settlement is measured in server time, never the operator's clock");
+    const early = await reconcile({ clock, settleMs: SETTLE });
     assert.deepEqual([early.code, early.out["result"], early.out["reason"], rootFiles(".childops.lock").length], [3, "UNRESOLVED", "NOT_SETTLED", 1], "CM-S5-03: absence before the settle period is not conclusive; the lock stays");
-    clock.advance(1);
-    const late = await reconcile();
+    await new Promise((res) => setTimeout(res, SETTLE + 200));
+    const late = await reconcile({ clock, settleMs: SETTLE });
     assert.deepEqual([late.code, late.out["result"], late.out["outcome"], late.out["remoteWrites"], late.out["resolved"]], [0, "RECONCILED", "NOT_APPLIED", "NONE", "NOW"], "settled absence resolves NONE");
     const op = journal(name);
-    assert.deepEqual([op["resolution"]["remoteWrites"], op["resolution"]["basis"], op["observations"].length], ["NONE", "SETTLED_ABSENCE", 2], "resolution appended after the run's and the early reconcile's observations");
+    assert.deepEqual([op["resolution"]["remoteWrites"], op["resolution"]["basis"], op["observations"].length], ["NONE", "SETTLED_ABSENCE", 3], "resolution appended after the run's and the two early reconciles' observations");
     assert.deepEqual(rootFiles(".childops.lock"), [], "the lock is released once NONE is established");
     clock.millis = T0;
     assert.equal((await recordConsent(consentRef, "form-0105-abc")).out["result"], "GRANTED", "the subject can be acted on again");
@@ -764,5 +770,204 @@ describe("CM-S5-04 support export request and account deletion", () => {
     assert.ok(!(await db.doc(`users/${c.OWNER}`).get()).exists, "the guardian's users document, with its request, is gone");
     assert.equal((await exportRun([c.ownerEmail, c.email], requestRef, "request-0202")).out["result"], "REQUEST_NOT_FOUND", "CM-S5-04: not fulfillable after the guardian's deletion");
     assert.deepEqual(rootFiles(".bc-child-export.json"), [], "no export file");
+  });
+});
+
+// =============================================================================================
+// CM-WPA-OPS-01: conclusive outcomes only (server time, conclusion evidence, journal mutex, markers)
+// =============================================================================================
+
+/** A promise the test opens: models a run suspended (or still running) at a chosen point. */
+function gate(): { wait: Promise<void>; open: () => void } {
+  let open = () => undefined as void;
+  const wait = new Promise<void>((r) => {
+    open = r;
+  });
+  return { wait, open };
+}
+const until = async (cond: () => boolean) => {
+  for (let i = 0; i < 200 && !cond(); i++) await new Promise((r) => setTimeout(r, 25));
+  assert.ok(cond(), "condition reached");
+};
+const reconcileT1 = (name: string, seams: ChildOpsSeams = { clock }) => support(["reconcile", "--project", PROJECT, "--operation", path.join(root, name)], [], seams, runRecordConsent);
+const revertConsent = (consentRef: string) => db.doc(`consents/${consentRef}`).update({ state: "PENDING_VERIFICATION", operationId: null, grantedAt: null, evidenceRef: null, expiresAt: ts(T0 + DAY) });
+
+describe("CM-WPA-OPS-01 conclusive outcomes", () => {
+  test("a suspended run (write call not concluded): a concurrent reconcile never reaches NONE, whatever the clocks; the run later resolves by readback", async () => {
+    const consentRef = await pendingConsent();
+    evidence("form-0201-abc");
+    const g = gate();
+    const running = recordConsent(consentRef, "form-0201-abc", { clock, consent: SYNTHETIC, beforeRemote: () => g.wait });
+    await until(() => rootFiles(".bc-childops.json").length === 1);
+    const name = rootFiles(".bc-childops.json")[0]!;
+    const before = await snapshotEverything();
+    clock.advance(30 * DAY);
+    const rec = await reconcileT1(name, { clock, settleMs: 0 });
+    assert.deepEqual([rec.code, rec.out["result"], rec.out["reason"], rec.out["lock"]], [3, "UNRESOLVED", "NO_CONCLUSION_EVIDENCE", "HELD"], "no NONE while the write call has not concluded");
+    assert.equal(await snapshotEverything(), before, "reconcile is read-only in Firestore");
+    clock.millis = T0;
+    g.open();
+    const r = await running;
+    assert.deepEqual([r.code, r.out["result"], r.out["remoteWrites"], r.out["resolvedBy"]], [0, "GRANTED", "OCCURRED", "RUN"], "the resumed run's write landed and is resolved OCCURRED");
+    const op = journal(name);
+    assert.deepEqual([op["resolution"]["basis"], op["observations"].map((o: Record<string, unknown>) => o["by"])], ["READBACK", ["RECONCILE"]], "the reconcile's observation is kept");
+  });
+  test("an interrupted run (no durable conclusion record): reconcile never reaches NONE, even after the settle period; the lock stays (Alternative A)", async () => {
+    const consentRef = await pendingConsent();
+    evidence("form-0202-abc");
+    const r = await recordConsent(consentRef, "form-0202-abc", {
+      clock,
+      consent: SYNTHETIC,
+      afterRemote: async () => {
+        await revertConsent(consentRef);
+        throw new Error("simulated interruption");
+      },
+    });
+    assert.deepEqual([r.code, r.out["result"]], [8, "RESOLUTION_NOT_PERSISTED"]);
+    const name = String(r.out["operation"]);
+    await new Promise((res) => setTimeout(res, 50));
+    for (let i = 0; i < 2; i++) {
+      const rec = await reconcileT1(name, { clock, settleMs: 0 });
+      assert.deepEqual([rec.code, rec.out["result"], rec.out["reason"]], [3, "UNRESOLVED", "NO_CONCLUSION_EVIDENCE"], "without the run's conclusion record the outcome is never NONE");
+    }
+    assert.equal(journal(name)["resolution"], null);
+    assert.equal(rootFiles(".childops.lock").length, 1, "the subject stays locked");
+  });
+  test("ambiguous outcomes: an error after a write that landed is OCCURRED; an error after a queued write that did not land is unresolved until server-time settlement; an error before any write is queued is NONE", async () => {
+    const landed = await pendingConsent();
+    evidence("form-0203-abc");
+    const a = await recordConsent(landed, "form-0203-abc", {
+      clock,
+      consent: SYNTHETIC,
+      remoteOutcome: async (call) => {
+        await call();
+        throw new Error("DEADLINE_EXCEEDED");
+      },
+    });
+    assert.deepEqual([a.code, a.out["result"], a.out["remoteWrites"]], [0, "GRANTED", "OCCURRED"], "the error is not taken as absence");
+    await clearFirestore();
+    for (const f of readdirSync(root)) rmSync(path.join(root, f), { force: true });
+    const lost = await pendingConsent();
+    evidence("form-0204-abc");
+    const b = await recordConsent(lost, "form-0204-abc", {
+      clock,
+      consent: SYNTHETIC,
+      remoteOutcome: async (call) => {
+        await call();
+        await revertConsent(lost);
+        throw new Error("UNAVAILABLE");
+      },
+    });
+    assert.deepEqual([b.code, b.out["result"], b.out["remoteWrites"], b.out["reconcile"]], [3, "ERROR", "NOT_OBSERVED", "REQUIRED"], "a queued write with an ambiguous response is never NONE at once");
+    const name = String(b.out["operation"]);
+    assert.equal((await reconcileT1(name, { clock, settleMs: 1500 })).out["reason"], "NOT_SETTLED");
+    await new Promise((res) => setTimeout(res, 1700));
+    assert.deepEqual([(await reconcileT1(name, { clock, settleMs: 1500 })).out["remoteWrites"]], ["NONE"], "absence is conclusive only after server-time settlement");
+    await clearFirestore();
+    for (const f of readdirSync(root)) rmSync(path.join(root, f), { force: true });
+    const never = await pendingConsent();
+    evidence("form-0205-abc");
+    const c = await recordConsent(never, "form-0205-abc", {
+      clock,
+      consent: SYNTHETIC,
+      remoteOutcome: async () => {
+        throw new Error("UNAVAILABLE");
+      },
+    });
+    assert.deepEqual([c.code, c.out["result"], c.out["remoteWrites"]], [3, "NOT_APPLIED", "NONE"], "no write was ever queued: NONE");
+    const op = journal(String(c.out["operation"]));
+    assert.equal(op["resolution"]["basis"], "NO_WRITE_QUEUED");
+    assert.deepEqual(rootFiles(".childops.lock"), []);
+  });
+  test("stale journal write: a run resuming after a reconcile resolved its journal only appends its observation; the resolution is never rewritten", async () => {
+    const consentRef = await pendingConsent();
+    evidence("form-0206-abc");
+    const g = gate();
+    const running = recordConsent(consentRef, "form-0206-abc", {
+      clock,
+      consent: SYNTHETIC,
+      remoteOutcome: async (call) => {
+        const out = await call();
+        await g.wait; // the write landed; the run is suspended before it records anything
+        return out;
+      },
+    });
+    await until(() => rootFiles(".bc-childops.json").length === 1);
+    const name = rootFiles(".bc-childops.json")[0]!;
+    let rec = await reconcileT1(name);
+    for (let i = 0; i < 40 && rec.out["result"] !== "RECONCILED"; i++) {
+      await new Promise((res) => setTimeout(res, 50));
+      rec = await reconcileT1(name);
+    }
+    assert.deepEqual([rec.out["result"], rec.out["outcome"], rec.out["resolved"]], ["RECONCILED", "GRANTED", "NOW"], "the reconcile resolves the landed write by readback");
+    const resolvedByReconcile = JSON.stringify(journal(name)["resolution"]);
+    g.open();
+    const r = await running;
+    assert.deepEqual([r.out["result"], r.out["resolvedBy"]], ["GRANTED", "RECONCILE"]);
+    const op = journal(name);
+    assert.equal(JSON.stringify(op["resolution"]), resolvedByReconcile, "the resolution is never rewritten by the resumed run");
+    assert.equal(op["observations"].filter((o: Record<string, unknown>) => o["by"] === "RUN").length, 1, "the run's observation is appended");
+  });
+  test("concurrent journal changes: a held journal mutex refuses JOURNAL_BUSY with the journal unchanged; parallel reconciles lose no observation", async () => {
+    const consentRef = await pendingConsent();
+    evidence("form-0207-abc");
+    const r = await recordConsent(consentRef, "form-0207-abc", { clock, consent: SYNTHETIC, afterRemote: async () => {
+      await revertConsent(consentRef);
+    } });
+    const name = String(r.out["operation"]);
+    const opId = name.slice(0, -".bc-childops.json".length);
+    const bytes = readFileSync(path.join(root, name), "utf8");
+    writeFileSync(path.join(root, `${opId}${JOURNAL_LOCK_SUFFIX}`), "held by another holder");
+    const busy = await reconcileT1(name, { clock, journalWaitMs: 200 });
+    assert.deepEqual([busy.code, busy.out["result"]], [8, "JOURNAL_BUSY"]);
+    assert.equal(readFileSync(path.join(root, name), "utf8"), bytes, "the journal is unchanged");
+    rmSync(path.join(root, `${opId}${JOURNAL_LOCK_SUFFIX}`));
+    const results = await Promise.all([reconcileT1(name), reconcileT1(name), reconcileT1(name)]);
+    assert.deepEqual(results.map((x) => x.out["result"]), ["UNRESOLVED", "UNRESOLVED", "UNRESOLVED"]);
+    assert.equal(journal(name)["observations"].length, 1 + 3, "every reconcile's observation is kept");
+    assert.deepEqual(rootFiles(JOURNAL_LOCK_SUFFIX), [], "no mutex left behind");
+  });
+});
+
+describe("GAI-WPA-01 operation-ID marker preservation", () => {
+  test("consent: the T-1 marker survives redemption, activation, withdrawal and the guardian's account deletion", async () => {
+    const owner = await account("mom");
+    const F = (await createFamily(verified(owner.uid), { apiVersion: V, opId: newOpId(), payload: { displayName: "Parks" } })).data.familyId;
+    const email = `${uniqueUid("kid")}@example.com`;
+    const deps = childDeps();
+    const inv = (await childrenInviteHandler(deps)(verified(owner.uid), { apiVersion: V, opId: newOpId(), familyId: F, familyEpoch: 1, childName: "Sam", email, ageGroup: "CHILD_11_12", guardianDeclaration: true })).data;
+    evidence("form-0301-abc");
+    const t1 = await recordConsent(inv.childRef, "form-0301-abc");
+    const marker = journal(String(t1.out["operation"]))["operationId"];
+    const markerNow = async () => (await db.doc(`consents/${inv.childRef}`).get()).get("operationId");
+    assert.equal(await markerNow(), marker);
+    const code = (await childrenIssueCodeHandler(deps)(verified(owner.uid), ref(inv.childRef))).data.code!;
+    await childrenRedeemHandler(deps)({ source: null }, { apiVersion: V, opId: newOpId(), code, email, password: testPassword() });
+    assert.equal(await markerNow(), marker, "after children.redeem");
+    const CHILD = (await adminAuth.getUserByEmail(email)).uid;
+    await adminAuth.updateUser(CHILD, { emailVerified: true });
+    await childrenActivateHandler(deps)(verified(CHILD), { apiVersion: V, opId: newOpId() });
+    assert.equal(await markerNow(), marker, "after children.activate");
+    await childrenWithdrawHandler(deps)(verified(owner.uid), ref(inv.childRef));
+    assert.equal((await db.doc(`consents/${inv.childRef}`).get()).get("state"), "WITHDRAWN");
+    assert.equal(await markerNow(), marker, "after children.withdraw");
+    await accountDeleteHandler({ db, clock, provider: new FakeBillingProvider(), auth: firebaseAuthPort(adminAuth) })(verified(owner.uid), { apiVersion: V, opId: newOpId() });
+    assert.equal(await markerNow(), marker, "after the guardian's account deletion (redaction)");
+  });
+  test("user: the T-3 marker survives a new adulthood request, the guardian's objection and the guardian's account deletion", async () => {
+    const c = await inReview();
+    evidence("verify-0301");
+    const t3 = await support(["resolve", "--project", PROJECT, "--decision", "DECLINE", "--evidence", "verify-0301"], [c.email, c.email]);
+    assert.equal(t3.out["result"], "DECLINED");
+    const marker = journal(String(t3.out["operation"]))["operationId"];
+    const markerNow = async () => (await db.doc(`users/${c.CHILD}`).get()).get("adulthoodOperationId");
+    assert.equal(await markerNow(), marker);
+    const deps = childDeps({ features: ALL_ON });
+    await accountRequestAdulthoodHandler(deps)(verified(c.CHILD), { apiVersion: V, opId: newOpId(), dateOfBirth: "2001-03-04" });
+    assert.equal(await markerNow(), marker, "after a new adulthood request");
+    await childrenObjectAdulthoodHandler(deps)(verified(c.OWNER), ref(c.childRef));
+    assert.equal(await markerNow(), marker, "after the guardian's objection");
+    await accountDeleteHandler({ db, clock, provider: new FakeBillingProvider(), auth: firebaseAuthPort(adminAuth) })(verified(c.OWNER), { apiVersion: V, opId: newOpId() });
+    assert.equal(await markerNow(), marker, "after the guardian's account deletion (guardian reference redacted)");
   });
 });

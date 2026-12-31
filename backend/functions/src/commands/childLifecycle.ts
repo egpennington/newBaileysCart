@@ -582,7 +582,15 @@ export type SupportOutcome = "RELEASED" | "DECLINED" | "NOT_IN_REVIEW" | "UNAVAI
  * the same release; DECLINE clears the request (the teen may ask again). Never stores the date of birth or the
  * operator's evidence here (the evidence stays in restricted storage, as recordConsent).
  */
-export async function resolveAdulthoodSupport(deps: Pick<ChildrenDeps, "db" | "clock" | "features">, uid: string, decision: SupportDecision, evidenceRef: string, operationId: string | null = null): Promise<SupportOutcome> {
+export async function resolveAdulthoodSupport(
+  deps: Pick<ChildrenDeps, "db" | "clock" | "features">,
+  uid: string,
+  decision: SupportDecision,
+  evidenceRef: string,
+  operationId: string | null = null,
+  /** CM-WPA-OPS-01: called before any write is queued, in every transaction attempt. */
+  onWriteQueued: (() => void) | null = null,
+): Promise<SupportOutcome> {
   if (!featuresOf(deps).adulthoodSelfRelease) return "UNAVAILABLE";
   // CM-S4-02 / Slice 5: a support decision always rests on the operator's own verification record, never on the
   // self-declared date of birth or the elapsed waiting period alone.
@@ -597,6 +605,7 @@ export async function resolveAdulthoodSupport(deps: Pick<ChildrenDeps, "db" | "c
     const now = deps.clock.nowMillis();
     // CM-S5-01: the operator tool's journal id goes with the decision, so the tool can read back its own write.
     const op = operationId !== null ? { adulthoodOperationId: operationId } : {};
+    onWriteQueued?.();
     if (decision === "DECLINE" || !guardPasses(user, now)) {
       tx.update(user.ref, { adulthoodRequest: FieldValue.delete(), ...op });
       return "DECLINED";

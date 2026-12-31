@@ -32,15 +32,21 @@
  * Operation journal (CM-S5-01; the WP-D intent and readback pattern of boundDeletion.ts): before any remote
  * write, T-1 and T-3 take a subject lock (`<subject>.childops.lock`, exclusive create) and write the operation's
  * intent (`<operationId>.bc-childops.json`, exclusive create, protected, resolution null). The remote write
- * carries the operationId. Afterwards the tool reads the document back. CM-S5-03: the journal is resolved, and the
- * lock released, only when the outcome is conclusive: OCCURRED (the readback shows this operation's id) or NONE
- * (the write's transaction returned an outcome that changes nothing, or `reconcile` finds the subject still in
- * its pre-write state after SETTLE_MS, when no write of this run can still commit). An inconclusive run
- * (ERROR, READBACK_MISMATCH: the readback did not show the write) appends an observation and keeps the
- * journal unresolved and the lock held: a new run on the subject is refused SUBJECT_BUSY, so no further remote
- * write happens until `reconcile` (read-only in Firestore, append-only in the journal) establishes the outcome.
- * If even the observation cannot be persisted (or the run is interrupted), the intent and the lock stay.
- * A resolved journal is never rewritten: a later reconcile appends an observation.
+ * carries the operationId. The journal is resolved, and the lock released, only when the outcome is conclusive
+ * (CM-S5-03, CM-WPA-OPS-01):
+ *   OCCURRED  a readback shows this operation's id (the marker no writer removes: GAI-WPA-01);
+ *   NONE      either the run itself proves that no attempt of its write call ever queued a write (basis
+ *             NO_WRITE_QUEUED: the call has returned and the writer never reached a write), or `reconcile` finds
+ *             the subject still in its pre-write state, without the marker, at least SETTLE_MS of FIRESTORE SERVER
+ *             TIME (snapshot read times, never the operator's clock) after the first server time recorded once
+ *             the run had durably recorded that its write call had concluded (basis SETTLED_ABSENCE).
+ * A returned error, a timeout or an ambiguous response is never on its own evidence that nothing was written.
+ * Without the run's durable conclusion record (interrupted, suspended or still running) NONE is never reached:
+ * the journal stays unresolved and the subject lock held (Alternative A: no manual unlock, override or forced
+ * NONE). A new run on the subject is refused SUBJECT_BUSY. `reconcile` is read-only in Firestore.
+ * Every journal change is made under the journal's own exclusive mutex (`<operationId>.bc-childops.journal.lock`),
+ * from the copy re-read on disk inside it, and is append-only against that copy: a run resuming after a reconcile
+ * resolved its journal only appends its observation, and a resolved journal is never rewritten.
  * Test seams (clock, consent policy, features, afterRemote) are never passed by the wrappers (FORGE structural test).
  */
 import { createHash, randomUUID } from "node:crypto";
@@ -73,22 +79,34 @@ export interface ChildOpsSeams {
   readonly features?: ChildFeatures;
   /** Runs after the remote write and before the resolution is persisted (interruption tests). */
   readonly afterRemote?: () => void | Promise<void>;
+  /** Runs after the intent and before the write call (suspension tests). */
+  readonly beforeRemote?: () => void | Promise<void>;
+  /** Wraps the write call (ambiguous-outcome tests). */
+  readonly remoteOutcome?: (call: () => Promise<string>) => Promise<string>;
+  /** Replaces SETTLE_MS (server-time settlement tests). */
+  readonly settleMs?: number;
+  /** How long to wait for the journal mutex (default JOURNAL_WAIT_MS). */
+  readonly journalWaitMs?: number;
 }
 
 export const EVIDENCE_SUFFIX = ".bc-evidence";
 export const OPERATION_SUFFIX = ".bc-childops.json";
 export const LOCK_SUFFIX = ".childops.lock";
+export const JOURNAL_LOCK_SUFFIX = ".bc-childops.journal.lock";
 export const EXPORT_SUFFIX = ".bc-child-export.json";
 export const FULFILLED_SUFFIX = ".bc-export-request.lock";
 const CONSENT_REF = /^[A-Za-z0-9]{20}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 type RemoteWrites = "NONE" | "OCCURRED" | "NOT_OBSERVED";
-type Readback = "CONFIRMED" | "NOT_OBSERVED" | "NOT_APPLICABLE";
+type Readback = "CONFIRMED" | "NOT_OBSERVED" | "NOT_APPLICABLE" | "UNAVAILABLE";
 /**
- * CM-S5-03: how long after the intent a missing write counts as conclusively absent. Longer than any write of the
- * run can still commit (a Firestore transaction lives at most 270 s; the Admin SDK makes at most 5 attempts).
+ * CM-S5-03, CM-WPA-OPS-01: how much Firestore server time after the run's write call had concluded a missing write
+ * counts as conclusively absent. Longer than any attempt of the call can still commit after the call returned (a
+ * Firestore transaction lives at most 270 s). Measured only between snapshot read times, never the operator's clock.
  */
 export const SETTLE_MS = 3_600_000;
+/** How long a journal change waits for the journal mutex before refusing JOURNAL_BUSY. */
+export const JOURNAL_WAIT_MS = 10_000;
 
 /** The operator's evidence file: an opaque reference to a protected file in the restricted root. */
 function requireEvidence(s: Session, io: CliIo, ref: string): void {
@@ -134,18 +152,24 @@ interface Resolution {
   readonly outcome: string;
   readonly remoteWrites: RemoteWrites;
   readonly readback: Readback;
-  /** CM-S5-03: what established the outcome. */
-  readonly basis: "READBACK" | "NO_WRITE_OUTCOME" | "SETTLED_ABSENCE";
+  /** CM-S5-03, CM-WPA-OPS-01: what established the outcome. */
+  readonly basis: "READBACK" | "NO_WRITE_QUEUED" | "SETTLED_ABSENCE";
 }
 interface Observation {
   readonly at: string;
   readonly by: "RUN" | "RECONCILE";
   readonly outcome: string;
   readonly readback: Readback;
+  /** The Firestore read time of this observation's readback (ISO), or null when no readback was obtained. */
+  readonly serverTime: string | null;
+  /** RUN only: this run's write call had returned or thrown when the observation was recorded. */
+  readonly concluded: boolean;
+  /** RUN only: whether any attempt of the write call queued a write. */
+  readonly writeQueued: boolean | null;
 }
 interface Operation {
   readonly format: "bc-childops-operation";
-  readonly version: 3;
+  readonly version: 4;
   readonly operationId: string;
   readonly projectId: string;
   readonly tool: "record-consent" | "adulthood-support";
@@ -183,7 +207,7 @@ function beginOperation(s: Session, io: CliIo, clock: Clock, fields: Pick<Operat
   }
   const op: Operation = {
     format: "bc-childops-operation",
-    version: 3,
+    version: 4,
     operationId,
     projectId: s.projectId,
     ...fields,
@@ -219,7 +243,7 @@ function readOperation(s: Session, io: CliIo, file: string): Operation {
     throw new CliExit(2, "OPERATION_INVALID");
   }
   const { contentChecksum, ...rest } = raw;
-  if (contentChecksum !== checksum(rest) || rest["format"] !== "bc-childops-operation" || rest["operationId"] !== stem) throw new CliExit(2, "OPERATION_INVALID");
+  if (contentChecksum !== checksum(rest) || rest["format"] !== "bc-childops-operation" || rest["version"] !== 4 || rest["operationId"] !== stem) throw new CliExit(2, "OPERATION_INVALID");
   if (rest["projectId"] !== s.projectId) throw new CliExit(2, "PROJECT_MISMATCH");
   return rest as unknown as Operation;
 }
@@ -272,18 +296,66 @@ function releaseLock(s: Session, op: Operation): void {
 /**
  * Reads back whether this operation's own write is in Firestore (read-only transaction). `pristine`: the subject is
  * still exactly in the state the write requires, without this operation's id, so the write did not land.
+ * `serverTimeMillis`: the snapshot's Firestore read time (CM-WPA-OPS-01: the only clock used for settlement).
  */
-async function readBack(s: Session, op: Operation): Promise<{ readback: Readback; outcome: string | null; pristine: boolean }> {
+interface ReadbackResult {
+  readonly readback: "CONFIRMED" | "NOT_OBSERVED";
+  readonly outcome: string | null;
+  readonly pristine: boolean;
+  readonly serverTimeMillis: number;
+}
+async function readBack(s: Session, op: Operation): Promise<ReadbackResult> {
   if (op.tool === "record-consent") {
     const d = await s.db.runTransaction((tx) => tx.get(s.db.doc(paths.consent(op.subject))), { readOnly: true });
-    if (!d.exists || d.get("operationId") !== op.operationId) return { readback: "NOT_OBSERVED", outcome: null, pristine: d.exists && d.get("state") === "PENDING_VERIFICATION" };
-    return { readback: "CONFIRMED", outcome: d.get("state") === "EXPIRED" ? "EXPIRED" : "GRANTED", pristine: false };
+    const serverTimeMillis = d.readTime.toMillis();
+    if (!d.exists || d.get("operationId") !== op.operationId) return { readback: "NOT_OBSERVED", outcome: null, pristine: d.exists && d.get("state") === "PENDING_VERIFICATION", serverTimeMillis };
+    return { readback: "CONFIRMED", outcome: d.get("state") === "EXPIRED" ? "EXPIRED" : "GRANTED", pristine: false, serverTimeMillis };
   }
   const d = await s.db.runTransaction((tx) => tx.get(s.db.doc(paths.user(op.subjectUid ?? ""))), { readOnly: true });
-  if (!d.exists) return { readback: "NOT_OBSERVED", outcome: null, pristine: false };
-  if (d.get("adulthoodOperationId") === op.operationId) return { readback: "CONFIRMED", outcome: d.get("ageBand") === "ADULT" ? "RELEASED" : "DECLINED", pristine: false };
+  const serverTimeMillis = d.readTime.toMillis();
+  if (!d.exists) return { readback: "NOT_OBSERVED", outcome: null, pristine: false, serverTimeMillis };
+  if (d.get("adulthoodOperationId") === op.operationId) return { readback: "CONFIRMED", outcome: d.get("ageBand") === "ADULT" ? "RELEASED" : "DECLINED", pristine: false, serverTimeMillis };
   const req = d.get("adulthoodRequest") as { state?: unknown } | undefined;
-  return { readback: "NOT_OBSERVED", outcome: null, pristine: d.get("ageBand") === "TEEN_13_17" && req?.state === "SUPPORT_REVIEW" };
+  return { readback: "NOT_OBSERVED", outcome: null, pristine: d.get("ageBand") === "TEEN_13_17" && req?.state === "SUPPORT_REVIEW", serverTimeMillis };
+}
+
+const journalLockPath = (s: Session, operationId: string) => path.join(s.policy.root, `${operationId}${JOURNAL_LOCK_SUFFIX}`);
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * CM-WPA-OPS-01: every journal change, under the journal's exclusive mutex (exclusive create, removed only by its
+ * holder). Inside it the journal is re-read from disk and `change` derives the next version from that copy;
+ * replaceOperation then checks the change is append-only against the same copy. A holder that never returns
+ * (a crash) leaves the mutex: the journal can no longer change, so it stays as it is (Alternative A).
+ */
+async function withJournal(s: Session, io: CliIo, seams: ChildOpsSeams, operationId: string, change: (current: Operation) => Promise<Operation | null>): Promise<{ before: Operation; after: Operation }> {
+  const mutex = journalLockPath(s, operationId);
+  assertSafePath(mutex, s.policy, io.storageEnv);
+  const deadline = Date.now() + (seams.journalWaitMs ?? JOURNAL_WAIT_MS);
+  let fd: number | null = null;
+  for (;;) {
+    try {
+      fd = nodeFs.openSync(mutex, "wx");
+      break;
+    } catch (err) {
+      if ((err as { code?: string }).code !== "EEXIST") throw err;
+      if (Date.now() >= deadline) throw new CliExit(8, "JOURNAL_BUSY", { reconcile: "REQUIRED" });
+      await sleep(50);
+    }
+  }
+  try {
+    nodeFs.writeSync(fd, JSON.stringify({ operationId, holder: randomUUID() }));
+  } finally {
+    nodeFs.closeSync(fd);
+  }
+  try {
+    const current = readOperation(s, io, operationPath(s, operationId));
+    const next = await change(current);
+    if (next !== null) replaceOperation(s, io, current, next);
+    return { before: current, after: next ?? current };
+  } finally {
+    nodeFs.unlinkSync(mutex);
+  }
 }
 
 /** Shared outer shape: sanitized single-line JSON, never an SDK message. */
@@ -302,7 +374,7 @@ async function run(head: Record<string, unknown>, io: CliIo, destructive: boolea
 
 /**
  * The journaled remote write: intent, the write (carrying the operationId), readback, resolution, lock release.
- * `wrote` names the outcomes that change Firestore; any other outcome changed nothing.
+ * `write` gets the operationId and a callback its writer calls before queuing any write in any attempt.
  */
 async function journaled(
   s: Session,
@@ -310,83 +382,114 @@ async function journaled(
   seams: ChildOpsSeams,
   head: Record<string, unknown>,
   fields: Pick<Operation, "tool" | "action" | "subject" | "subjectUid" | "evidenceRef">,
-  wrote: readonly string[],
   ok: readonly string[],
-  write: (operationId: string) => Promise<string>,
+  write: (operationId: string, onWriteQueued: () => void) => Promise<string>,
 ): Promise<number> {
   const clock = seams.clock ?? systemClock;
   const op = beginOperation(s, io, clock, fields);
   let outcome: string;
+  let queued = false;
   try {
-    outcome = await write(op.operationId);
+    await seams.beforeRemote?.();
+    const call = () => write(op.operationId, () => {
+      queued = true;
+    });
+    outcome = await (seams.remoteOutcome ? seams.remoteOutcome(call) : call());
   } catch (err) {
     outcome = "ERROR";
     io.err(`FAILED: ${errorCode(err)}`);
   }
+  // The write call has returned or thrown: this run starts no further attempt.
   const at = () => isoOf(clock.nowMillis());
-  let next: Operation;
+  let after: Operation;
   try {
     await seams.afterRemote?.();
-    if (outcome !== "ERROR" && !wrote.includes(outcome)) {
-      next = { ...op, resolution: { at: at(), by: "RUN", outcome, remoteWrites: "NONE", readback: "NOT_APPLICABLE", basis: "NO_WRITE_OUTCOME" } };
-    } else {
-      const rb = await readBack(s, op);
-      next =
-        rb.readback === "CONFIRMED"
-          ? { ...op, resolution: { at: at(), by: "RUN", outcome: rb.outcome!, remoteWrites: "OCCURRED", readback: "CONFIRMED", basis: "READBACK" } }
-          : { ...op, observations: [{ at: at(), by: "RUN", outcome: outcome === "ERROR" ? "ERROR" : "READBACK_MISMATCH", readback: "NOT_OBSERVED" }] };
+    let rb: ReadbackResult | null = null;
+    try {
+      rb = await readBack(s, op);
+    } catch {
+      rb = null; // no readback: no server time either; the journal stays unresolved unless no write was queued
     }
-    replaceOperation(s, io, op, next);
+    const resolution: Resolution | null =
+      rb?.readback === "CONFIRMED"
+        ? { at: at(), by: "RUN", outcome: rb.outcome!, remoteWrites: "OCCURRED", readback: "CONFIRMED", basis: "READBACK" }
+        : !queued
+          ? { at: at(), by: "RUN", outcome: outcome === "ERROR" ? "NOT_APPLIED" : outcome, remoteWrites: "NONE", readback: rb === null ? "UNAVAILABLE" : "NOT_OBSERVED", basis: "NO_WRITE_QUEUED" }
+          : null;
+    const seen: Observation = {
+      at: at(),
+      by: "RUN",
+      outcome: outcome === "ERROR" ? "ERROR" : "READBACK_MISMATCH",
+      readback: rb === null ? "UNAVAILABLE" : rb.readback,
+      serverTime: rb === null ? null : isoOf(rb.serverTimeMillis),
+      concluded: true,
+      writeQueued: queued,
+    };
+    ({ after } = await withJournal(s, io, seams, op.operationId, async (current) =>
+      // A journal a reconcile resolved meanwhile only gains this run's observation (never a rewrite).
+      current.resolution === null && resolution !== null ? { ...current, resolution } : { ...current, observations: [...current.observations, seen] },
+    ));
   } catch {
     // The intent and the lock stay: no rerun on this subject until `reconcile` resolves it.
     io.out(JSON.stringify({ ...head, result: "RESOLUTION_NOT_PERSISTED", outcome, remoteWrites: "UNKNOWN", operation: `${op.operationId}${OPERATION_SUFFIX}`, reconcile: "REQUIRED" }));
     return 8;
   }
-  const resolution = next.resolution;
-  if (resolution === null) {
-    // CM-S5-03: inconclusive. The journal stays unresolved and the lock held: no further remote write on the subject.
-    const seen = next.observations[0]!;
+  const resolved = after.resolution;
+  if (resolved === null) {
+    // Inconclusive. The journal stays unresolved and the lock held: no further remote write on the subject.
+    const seen = after.observations[after.observations.length - 1]!;
     io.out(JSON.stringify({ ...head, result: seen.outcome, remoteWrites: "NOT_OBSERVED", readback: seen.readback, operation: `${op.operationId}${OPERATION_SUFFIX}`, subject: op.subject, reconcile: "REQUIRED" }));
     return 3;
   }
   releaseLock(s, op);
-  io.out(JSON.stringify({ ...head, result: resolution.outcome, remoteWrites: resolution.remoteWrites, readback: resolution.readback, operation: `${op.operationId}${OPERATION_SUFFIX}`, subject: op.subject }));
-  return ok.includes(resolution.outcome) ? 0 : 3;
+  io.out(JSON.stringify({ ...head, result: resolved.outcome, remoteWrites: resolved.remoteWrites, readback: resolved.readback, resolvedBy: resolved.by, operation: `${op.operationId}${OPERATION_SUFFIX}`, subject: op.subject }));
+  return ok.includes(resolved.outcome) ? 0 : 3;
+}
+
+/**
+ * CM-WPA-OPS-01: the settlement anchor. The earliest server time recorded at or after the run's durable record that
+ * its write call had concluded (observations are appended under the journal mutex, and a reconcile reads the
+ * journal before its readback, so every later observation was read after that record existed). Null: none yet.
+ */
+function settlementAnchor(op: Operation): { readonly concluded: boolean; readonly anchorMillis: number | null } {
+  const i = op.observations.findIndex((o) => o.by === "RUN" && o.concluded === true);
+  if (i < 0) return { concluded: false, anchorMillis: null };
+  const times = op.observations.slice(i).flatMap((o) => (o.serverTime === null ? [] : [Date.parse(o.serverTime)]));
+  return { concluded: true, anchorMillis: times.length > 0 ? Math.min(...times) : null };
 }
 
 /** `reconcile`: resolves an unresolved journal by readback, or appends a later observation to a resolved one. */
 async function reconcile(args: readonly string[], io: CliIo, seams: ChildOpsSeams, tool: Operation["tool"], head: Record<string, unknown>): Promise<number> {
   const a = parseArgs(args, "reconcile", ["--project", "--operation"]);
   const s = await openSession(a["--project"] ?? "", "READ_ONLY", io);
-  const op = readOperation(s, io, a["--operation"] ?? "");
-  if (op.tool !== tool) throw new CliExit(2, "OPERATION_INVALID");
+  const named = readOperation(s, io, a["--operation"] ?? "");
+  if (named.tool !== tool) throw new CliExit(2, "OPERATION_INVALID");
   const clock = seams.clock ?? systemClock;
-  const rb = await readBack(s, op);
-  const nowMillis = clock.nowMillis();
-  const at = isoOf(nowMillis);
-  const settled = nowMillis - Date.parse(op.intentAt) >= SETTLE_MS;
-  // CM-S5-03: resolve only a conclusive outcome; anything else is one more observation, the lock stays.
-  const resolution: Resolution | null =
-    op.resolution !== null
-      ? null
-      : rb.readback === "CONFIRMED"
-        ? { at, by: "RECONCILE", outcome: rb.outcome!, remoteWrites: "OCCURRED", readback: "CONFIRMED", basis: "READBACK" }
-        : rb.pristine && settled
-          ? { at, by: "RECONCILE", outcome: "NOT_APPLIED", remoteWrites: "NONE", readback: "NOT_OBSERVED", basis: "SETTLED_ABSENCE" }
-          : null;
-  const next: Operation =
-    resolution !== null ? { ...op, resolution } : { ...op, observations: [...op.observations, { at, by: "RECONCILE", outcome: rb.outcome ?? "NOT_OBSERVED", readback: rb.readback }] };
-  try {
-    replaceOperation(s, io, op, next);
-  } catch {
-    throw new CliExit(8, "RESOLUTION_NOT_PERSISTED");
-  }
-  if (op.resolution === null && resolution === null) {
-    io.out(JSON.stringify({ ...head, result: "UNRESOLVED", readback: rb.readback, reason: rb.pristine ? "NOT_SETTLED" : "SUBJECT_CHANGED", subject: op.subject, lock: "HELD" }));
+  const settleMs = seams.settleMs ?? SETTLE_MS;
+  let reason: "NOT_SETTLED" | "SUBJECT_CHANGED" | "NO_CONCLUSION_EVIDENCE" | null = null;
+  let rb: ReadbackResult | null = null;
+  const { before, after } = await withJournal(s, io, seams, named.operationId, async (current) => {
+    if (current.tool !== tool) throw new CliExit(2, "OPERATION_INVALID");
+    // The journal is read (inside the mutex) before the readback, so the readback's server time is later than it.
+    rb = await readBack(s, current);
+    const at = isoOf(clock.nowMillis());
+    const seen: Observation = { at, by: "RECONCILE", outcome: rb.outcome ?? "NOT_OBSERVED", readback: rb.readback, serverTime: isoOf(rb.serverTimeMillis), concluded: false, writeQueued: null };
+    if (current.resolution !== null) return { ...current, observations: [...current.observations, seen] };
+    if (rb.readback === "CONFIRMED") return { ...current, resolution: { at, by: "RECONCILE", outcome: rb.outcome!, remoteWrites: "OCCURRED", readback: "CONFIRMED", basis: "READBACK" } };
+    const { concluded, anchorMillis } = settlementAnchor(current);
+    if (!concluded) reason = "NO_CONCLUSION_EVIDENCE";
+    else if (!rb.pristine) reason = "SUBJECT_CHANGED";
+    else if (anchorMillis === null || rb.serverTimeMillis - anchorMillis < settleMs) reason = "NOT_SETTLED";
+    else return { ...current, resolution: { at, by: "RECONCILE", outcome: "NOT_APPLIED", remoteWrites: "NONE", readback: "NOT_OBSERVED", basis: "SETTLED_ABSENCE" } };
+    return { ...current, observations: [...current.observations, seen] };
+  });
+  const readback = (rb as ReadbackResult | null)?.readback ?? "NOT_OBSERVED";
+  if (after.resolution === null) {
+    io.out(JSON.stringify({ ...head, result: "UNRESOLVED", readback, reason, subject: after.subject, lock: "HELD" }));
     return 3;
   }
-  if (resolution !== null) releaseLock(s, op);
-  io.out(JSON.stringify({ ...head, result: "RECONCILED", readback: rb.readback, outcome: (resolution ?? op.resolution)!.outcome, remoteWrites: (resolution ?? op.resolution)!.remoteWrites, resolved: resolution !== null ? "NOW" : "EARLIER", subject: op.subject }));
+  if (before.resolution === null) releaseLock(s, after);
+  io.out(JSON.stringify({ ...head, result: "RECONCILED", readback, outcome: after.resolution.outcome, remoteWrites: after.resolution.remoteWrites, resolved: before.resolution === null ? "NOW" : "EARLIER", subject: after.subject }));
   return 0;
 }
 
@@ -410,8 +513,8 @@ export async function runRecordConsent(args: readonly string[], io: CliIo, seams
     const evidenceRef = a["--evidence"] ?? "";
     requireEvidence(s, io, evidenceRef);
     const clock = seams.clock ?? systemClock;
-    return journaled(s, io, seams, head, { tool: "record-consent", action: "RECORD", subject: consentRef, subjectUid: null, evidenceRef }, ["GRANTED", "EXPIRED"], ["GRANTED", "ALREADY_GRANTED"], (operationId) =>
-      recordConsentGrant({ db: s.db, clock, consent: policy }, consentRef, method, evidenceRef, operationId),
+    return journaled(s, io, seams, head, { tool: "record-consent", action: "RECORD", subject: consentRef, subjectUid: null, evidenceRef }, ["GRANTED", "ALREADY_GRANTED"], (operationId, onWriteQueued) =>
+      recordConsentGrant({ db: s.db, clock, consent: policy }, consentRef, method, evidenceRef, operationId, onWriteQueued),
     );
   });
 }
@@ -531,8 +634,8 @@ export async function runAdulthoodSupport(args: readonly string[], io: CliIo, se
       throw err;
     }
     const clock = seams.clock ?? systemClock;
-    return journaled(s, io, seams, head, { tool: "adulthood-support", action: decision, subject: deletionRecordId(uid), subjectUid: uid, evidenceRef }, ["RELEASED", "DECLINED"], ["RELEASED", "DECLINED"], (operationId) =>
-      resolveAdulthoodSupport({ db: s.db, clock, ...(seams.features ? { features: seams.features } : {}) }, uid, decision, evidenceRef, operationId),
+    return journaled(s, io, seams, head, { tool: "adulthood-support", action: decision, subject: deletionRecordId(uid), subjectUid: uid, evidenceRef }, ["RELEASED", "DECLINED"], (operationId, onWriteQueued) =>
+      resolveAdulthoodSupport({ db: s.db, clock, ...(seams.features ? { features: seams.features } : {}) }, uid, decision, evidenceRef, operationId, onWriteQueued),
     );
   });
 }
