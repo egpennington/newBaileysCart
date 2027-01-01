@@ -1,6 +1,6 @@
 # Bailey's Cart R4: hosted Firebase runbook
 
-BC-PLAY-READY-01 R4. Prepared in R4a (2026-12-07) under the PL decisions P1 to P11. **Nothing in this document is authorized yet beyond R4a:** Gate C is CLOSED; creating the Firebase project, activating billing, deploying, creating real accounts and uploading to Play each need separate Project Lead authorization.
+BC-PLAY-READY-01 R4. Prepared in R4a (2026-12-07) under the PL decisions P1 to P11. **Every hosted action needs separate Project Lead authorization.** As of register v1.53, Gate C covers provisioning only. Already in place: the project and billing (console steps 1 to 8), the Hosting domain (step 9), the authentication settings, the two secrets, the WP-D operator accounts and the restricted storage root (checklist steps 4 to 7), and the Firestore rules and indexes (checklist step 9, deployed 2027-01-01 from `develop@20f1561`). Deploying functions or Hosting, creating real accounts and uploading to Play each still need separate authorization.
 
 ## 1. What R4a delivers, and what R4b adds
 
@@ -99,25 +99,33 @@ From a clean checkout of the merged commit approved for deployment:
 
 **Before the first functions deployment (register v1.52, HOSTED-S5):**
 - The secrets `ELIG_HMAC_K1` and `CHILD_EMAIL_HMAC_K1` must exist, or the deployment fails (`index.ts` declares both). Each is a separate Secret Manager secret with one version of at least 32 random bytes, base64-encoded, and two different values. Create them directly in Secret Manager (console or `gcloud`), **without** the `firebase-managed` label. Never use `firebase functions:secrets:set` or `functions:secrets:prune`: they destroy unreferenced versions of labelled secrets. Both were created on 2026-12-31.
-- At the deployment gate, confirm the functions' runtime service account. Then grant it `secretAccessor` on these two secrets only, and record it in the readiness attestation.
+- **Runtime identity (CM-WPA-RUNTIME-01, register v1.53):** every function runs as `bc-functions-runtime@penningtonlabs-baileyscart.iam.gserviceaccount.com` (`hostedProject.ts`, set once in `setGlobalOptions`). It is not the Compute Engine default account, the Firebase Admin SDK account or a WP-D operator account. Create it before the first functions deployment:
+  - keyless, with no Service Account Token Creator and no Service Account User on any account;
+  - Cloud Datastore User on the project;
+  - Firebase Authentication users get, create, update and delete, through Firebase Authentication Admin or a custom role with exactly `firebaseauth.users.get`, `.create`, `.update` and `.delete`;
+  - Secret Manager Secret Accessor on `ELIG_HMAC_K1` and `CHILD_EMAIL_HMAC_K1` only, each granted on the secret itself;
+  - record it in the readiness attestation.
+- The PL, as deployer, needs `iam.serviceAccounts.actAs` on the runtime identity (held through Owner). Cloud Scheduler calls the two scheduled functions as the runtime identity; after the deployment, verify that it holds Cloud Run Invoker on those two services only.
+- **Build identity (separate):** after the APIs are enabled, verify which account Cloud Build uses and what roles it holds. Enabling the Compute Engine API creates its default account, and a project without an organization grants it Editor. It must not keep Editor while HOSTED-S6-EXCL is open. Do not assume its privileges: verify them at provisioning.
 - If a backend is already deployed, follow the ordered sequence in `docs/specs/RET-S7_DEPLOYMENT_SEQUENCE.md` instead of a single functions deployment.
 
 ```bash
 cd backend/functions && npm ci && npm run build && cd ..
-node ../scripts/check-hosting.mjs --deploy ..
+node ../scripts/check-hosting.mjs ..          # template mode: the site is safe and complete
 bash ../scripts/check-no-real-firebase.sh ..
 npx --prefix functions firebase deploy --project penningtonlabs-baileyscart --only firestore:rules,firestore:indexes
 npx --prefix functions firebase deploy --project penningtonlabs-baileyscart --only functions
+node ../scripts/check-hosting.mjs --deploy ..   # Hosting only: fails until the legal pages' placeholders are approved
 npx --prefix functions firebase deploy --project penningtonlabs-baileyscart --only hosting
 ```
 
-Order: rules and indexes first (deny-by-default), then functions, then hosting. The app (versionCode 2) is uploaded only after the deployment is verified (section 6).
+Order: rules and indexes first (deny-by-default), then functions, then hosting. In Windows PowerShell, quote the target list (`--only "firestore:rules,firestore:indexes"`), use `npm.cmd` and `npx.cmd`, and never pass `--force`. Rules and indexes were deployed on 2027-01-01 (checklist step 9, register v1.53). The app (versionCode 2) is uploaded only after the deployment is verified (section 6).
 
 After any deployment, rollback, IAM change or index change: **invalidate the WP-D readiness attestation** (section 9.6) before the next deletion request is verified.
 
 ## 6. Verify the deployment (PL-PP-WP03-63)
 
-- `firebase functions:list --project penningtonlabs-baileyscart`: exactly the 38 callables and 2 scheduled functions (as of develop@e8ddf49; `r4aHosted.test.ts` pins the count), all `us-central1`, Node 22.
+- `firebase functions:list --project penningtonlabs-baileyscart`: exactly the 38 callables and 2 scheduled functions (as of develop@e8ddf49; `r4aHosted.test.ts` pins the count), all `us-central1`, Node 22, each running as `bc-functions-runtime` (check the service account of every function and Cloud Run service).
 - Cloud Scheduler: two jobs, UTC, "every 15 minutes" and "every 60 minutes", retry count 0.
 - Firestore rules in the console equal `backend/firestore.rules` at the deployed commit (compare SHA-256 of the text).
 - A callable request without an App Check token is rejected (`curl` with an ID token only: HTTP 401).

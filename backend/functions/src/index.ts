@@ -25,7 +25,7 @@ import { setGlobalOptions } from "firebase-functions/v2";
 import { onCall } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { defineSecret } from "firebase-functions/params";
-import { HOSTED_REGION } from "./hostedProject.js";
+import { HOSTED_REGION, RUNTIME_SERVICE_ACCOUNT } from "./hostedProject.js";
 import { runDeletionTick, runLifecycleTick } from "./workers/scheduledWork.js";
 import type { BillingProvider } from "./billing/provider.js";
 import { selectBillingProvider } from "./billing/selectProvider.js";
@@ -84,8 +84,9 @@ import type { EligibilityDeps } from "./persistence/eligibility.js";
 
 // R4a (PL P2, P3): one region for every function, and an instance cap so a fault or abuse cannot
 // scale without bound (cost control; Google budgets alert but do not cap). Before any definition.
+// CM-WPA-RUNTIME-01: every function runs as the dedicated runtime identity (hostedProject.ts).
 export const MAX_INSTANCES = 10;
-setGlobalOptions({ region: HOSTED_REGION, maxInstances: MAX_INSTANCES });
+setGlobalOptions({ region: HOSTED_REGION, maxInstances: MAX_INSTANCES, serviceAccount: RUNTIME_SERVICE_ACCOUNT });
 
 initializeApp();
 const db = getFirestore();
