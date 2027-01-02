@@ -76,3 +76,6 @@ scope_note_wp_a_ops_01: "CM-WPA-OPS-01 (PL CM-WPA-OPS-01-IMPL, 2026-12-26): conc
 proofpoints_in_wp_a_ops_01:
   - PL-PP-WP03-158 (partial)
   - PL-PP-WP03-159 (partial)
+scope_note_wpa_runtime_01: "CM-WPA-RUNTIME-01 (PL approval, CipherMuse Option A, 2027-01-01): the dedicated Cloud Functions runtime identity bc-functions-runtime, set globally and pinned in the deploy manifest. Local evidence; FORGE, GAI and hosted verification pending."
+proofpoints_in_wpa_runtime_01:
+  - PL-PP-WP03-160 (partial)
