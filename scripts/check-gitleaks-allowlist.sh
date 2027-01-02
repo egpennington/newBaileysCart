@@ -9,8 +9,11 @@
 #   - it IS reported in an unauthorized path and in near-matching paths;
 #   - a different key, a near-matching key (one character changed) and an unrelated secret ARE
 #     reported, even inside an approved file.
-# The approved key is read from config/hosted-firebase.json at run time, and the other values are
-# generated at random, so this script contains no key. Output shows rule IDs, files and counts only;
+# The approved key is read from config/hosted-firebase.json at run time and the other keys are
+# generated at random, so this script contains no key. The unrelated secret is a fixed synthetic value,
+# derived at run time from a seed (FORGE-FIX-GL-SELFTEST-01): a random value was sometimes all letters,
+# which gitleaks' generic-api-key rule deliberately ignores, so the case failed about 1 run in 250
+# (post-merge FORGE run 53221845951). Output shows rule IDs, files and counts only;
 # gitleaks runs with --redact and its JSON reports are deleted.
 set -euo pipefail
 
@@ -34,13 +37,19 @@ CFG='config/hosted-firebase.json'
 
 # Values: the approved key, a different well-formed key, a near match, an unrelated secret.
 read -r KEY OTHER NEAR SECRET < <("$py" - "$root/$CFG" <<'PY'
-import json, secrets, string, sys
+import hashlib, json, secrets, string, sys
 key = json.load(open(sys.argv[1], encoding="utf-8"))["apiKey"]
 alphabet = string.ascii_letters + string.digits
 other = "AIza" + "".join(secrets.choice(alphabet + "-_") for _ in range(35))
 last = key[-1]
 near = key[:-1] + ("A" if last != "A" else "B")
-secret = "".join(secrets.choice(alphabet) for _ in range(32))
+# Unrelated secret: deterministic and synthetic (not a credential of any service). 32 characters from
+# the SHA-256 of a fixed seed; it mixes upper case, lower case and digits, so the generic rule's
+# letters-only, digits-only and entropy filters cannot skip it. The value never appears in a file.
+seed = b"newBaileysCart gitleaks allowlist self-test: unrelated synthetic secret, v1"
+secret = "".join(alphabet[b % len(alphabet)] for b in hashlib.sha256(seed).digest())
+assert len(secret) == 32
+assert any(c.isdigit() for c in secret) and any(c.islower() for c in secret) and any(c.isupper() for c in secret)
 assert len(key) == len(other) == len(near) == 39 and key != near and key != other
 print(key, other, near, secret)
 PY

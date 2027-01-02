@@ -22,5 +22,5 @@ depths:
   D1: "PASS (local): r4aHosted unit tests"
   D2: "NOT_APPLICABLE"
   D3: "NOT_RUN: hosted provisioning and deployment not authorized"
-  D4: "NOT_RUN: GAI review pending"
-status: "PARTIAL: local evidence only; FULL FORGE, GAI D4 and hosted verification NOT_RUN"
+  D4: "PASS WITH OBSERVATIONS: GAI-D4-CM-WPA-RUNTIME-01-001 on PR #77 (candidate b9c71ae), archived unmodified with CODI reconciliation 6/6 (report-only); pre-merge FULL FORGE 53215140289 12/12; merged at a023b1c, post-merge FULL FORGE 53221845951 cumulative 12/12 (attempt 2)"
+status: "PARTIAL: local D1, FULL FORGE and GAI D4 PASS; hosted verification (D3) NOT_RUN"
